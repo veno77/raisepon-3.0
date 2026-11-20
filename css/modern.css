@@ -881,8 +881,9 @@ th[aria-sort="descending"] .rp-sort-button::after {
 
 .rp-graph {
     min-width: 0;
-    flex: 0 1 calc(50% - 7px);
-    max-width: calc(50% - 7px);
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 100%;
     margin: 0;
     padding: 10px;
     border: 1px solid var(--rp-border);
@@ -1031,13 +1032,10 @@ th[aria-sort="descending"] .rp-sort-button::after {
     .rp-metric { min-height: 84px; padding: 12px; }
     .rp-metric-value { font-size: 20px; }
 
-    .rp-graphs-grid {
-        display: block;
-    }
-
     .rp-graph {
-        width: 100%;
-        max-width: none;
+        flex: 0 1 auto;
+        width: auto;
+        max-width: 100%;
         margin-bottom: 12px;
     }
 
