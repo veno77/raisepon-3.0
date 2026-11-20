@@ -1,7 +1,39 @@
 $(function() {
         $("#select-olt").change(function() {
-                $("#select-pon").load("get.php?choice=" + $("#select-olt").val());
+				var oltId = $(this).val();
+				$("#select-pon").html('<option value="">Select PON port</option>');
+				if (!oltId) {
+					return;
+				}
+				$("#select-pon").load("get.php?choice=" + encodeURIComponent(oltId), function() {
+					var state = window.rpPendingLoadRestore;
+					if (!state || state.olt_id !== oltId) {
+						return;
+					}
+					$("#select-pon").val(state.pon_id);
+					$("#online").prop('checked', state.online);
+					$("#offline").prop('checked', state.offline);
+					$("#pending").prop('checked', state.pending);
+					window.rpPendingLoadRestore = null;
+					LoadIndex();
+				});
         });
+
+		if (!$("#load").length) {
+			return;
+		}
+		try {
+			var savedLoad = sessionStorage.getItem('raisepon.last-onu-load');
+			if (savedLoad) {
+				var state = JSON.parse(savedLoad);
+				if (/^\d+$/.test(state.olt_id || '') && /^\d+$/.test(state.pon_id || '')) {
+					window.rpPendingLoadRestore = state;
+					$("#select-olt").val(state.olt_id).trigger('change');
+				}
+			}
+		} catch (error) {
+			window.rpPendingLoadRestore = null;
+		}
 });
 
 $(function() {
@@ -389,6 +421,21 @@ function LoadGraphs() {
 	});
 }
 function LoadIndex() {
+	var oltId = $("#select-olt").val();
+	var ponId = $("#select-pon").val();
+	if (oltId && ponId) {
+		try {
+			sessionStorage.setItem('raisepon.last-onu-load', JSON.stringify({
+				olt_id: oltId,
+				pon_id: ponId,
+				online: $("#online").prop('checked'),
+				offline: $("#offline").prop('checked'),
+				pending: $("#pending").prop('checked')
+			}));
+		} catch (error) {
+			// Storage may be disabled; the current load should still proceed.
+		}
+	}
 	$('#output').html('<img src="pic/loading.gif" />');
 	jQuery.ajax({
 		url: "index.php",

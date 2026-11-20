@@ -843,13 +843,16 @@ input[type="checkbox"]:focus-visible {
 }
 
 .rp-graphs-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
     gap: 14px;
 }
 
 .rp-graph {
     min-width: 0;
+    flex: 0 1 calc(50% - 7px);
+    max-width: calc(50% - 7px);
     margin: 0;
     padding: 10px;
     border: 1px solid var(--rp-border);
@@ -959,7 +962,13 @@ input[type="checkbox"]:focus-visible {
     .rp-metric-value { font-size: 20px; }
 
     .rp-graphs-grid {
-        grid-template-columns: minmax(0, 1fr);
+        display: block;
+    }
+
+    .rp-graph {
+        width: 100%;
+        max-width: none;
+        margin-bottom: 12px;
     }
 
     .modal-dialog { margin: 10px; }

@@ -1,7 +1,7 @@
 <?php
 print "<head>";
 print "<link rel=\"stylesheet\" href=\"./css/bootstrap.min.css\">";
-print "<link rel=\"stylesheet\" href=\"./css/modern.css\">";
+print "<link rel=\"stylesheet\" href=\"./css/modern.css?v=20261120-2\">";
 if (function_exists('csrf_token')) {
 	print "<meta name=\"csrf-token\" content=\"" . htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') . "\">";
 }
