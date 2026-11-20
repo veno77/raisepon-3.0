@@ -62,10 +62,17 @@ $title = $workbenchSubmit === 'LOAD'
             <thead>
                 <tr>
                     <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><th scope="col"><input type="checkbox" id="selectall" aria-label="Select all devices"></th><?php } ?>
-                    <th scope="col">Location</th><th scope="col">Name</th><th scope="col">Address</th>
-                    <th scope="col">Service</th><th scope="col">Serial / MAC</th><th scope="col">Rx power</th>
-                    <th scope="col">Distance</th><th scope="col">Status</th><th scope="col">Offline reason</th>
-                    <th scope="col">Last poll</th><th scope="col">Actions</th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="location">Location</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="name">Name</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="address">Address</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="service">Service</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="serial">Serial / MAC</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="power">Rx power</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="distance">Distance</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="status">Status</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="reason">Offline reason</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="polled">Last poll</button></th>
+                    <th scope="col">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -79,19 +86,22 @@ $title = $workbenchSubmit === 'LOAD'
                     $distanceText = isset($customerRow['DIST']) && is_numeric($customerRow['DIST']) ? number_format((float) $customerRow['DIST']) . ' m' : 'Unavailable';
                     $polledAt = isset($customerRow['STATUS_POLLED_AT']) ? $customerRow['STATUS_POLLED_AT'] : null;
                     $isStale = !$polledAt || strtotime($polledAt) < time() - 1200;
+                    $locationText = $customerRow['OLT_NAME'] . '/' . $customerRow['SLOT_ID'] . '/' . $customerRow['PORT_ID'] . '/' . $customerRow['PON_ONU_ID'];
+                    $statusSortValue = array('1' => 1, '2' => 2, '3' => 3);
+                    $statusSortValue = isset($statusSortValue[$statusCode]) ? $statusSortValue[$statusCode] : 9;
                 ?>
                 <tr>
                     <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><td data-label="Select"><input type="checkbox" class="case" name="check_list[]" value="<?php echo e($customerRow['ID']); ?>" aria-label="Select <?php echo e($customerRow['NAME']); ?>"></td><?php } ?>
-                    <td data-label="Location"><?php echo e($customerRow['OLT_NAME'] . '/' . $customerRow['SLOT_ID'] . '/' . $customerRow['PORT_ID'] . '/' . $customerRow['PON_ONU_ID']); ?></td>
-                    <td data-label="Name"><?php echo e($customerRow['NAME']); ?></td>
-                    <td data-label="Address"><?php echo e($customerRow['ADDRESS']); ?></td>
-                    <td data-label="Service"><?php echo e($customerRow['SERVICE_NAME']); ?></td>
-                    <td data-label="Serial / MAC"><?php echo e($customerRow['SN']); ?></td>
-                    <td data-label="Rx power"><span class="<?php echo $powerClass; ?>"><?php echo e($powerText); ?></span></td>
-                    <td data-label="Distance"><?php echo e($distanceText); ?></td>
-                    <td data-label="Status"><span class="rp-badge rp-badge-<?php echo $status[1]; ?>"><?php echo $status[0]; ?></span></td>
-                    <td data-label="Offline reason"><?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?></td>
-                    <td data-label="Last poll" class="rp-updated-at">
+                    <td data-label="Location" data-sort-key="location" data-sort-value="<?php echo e($locationText); ?>"><?php echo e($locationText); ?></td>
+                    <td data-label="Name" data-sort-key="name" data-sort-value="<?php echo e($customerRow['NAME']); ?>"><?php echo e($customerRow['NAME']); ?></td>
+                    <td data-label="Address" data-sort-key="address" data-sort-value="<?php echo e($customerRow['ADDRESS']); ?>"><?php echo e($customerRow['ADDRESS']); ?></td>
+                    <td data-label="Service" data-sort-key="service" data-sort-value="<?php echo e($customerRow['SERVICE_NAME']); ?>"><?php echo e($customerRow['SERVICE_NAME']); ?></td>
+                    <td data-label="Serial / MAC" data-sort-key="serial" data-sort-value="<?php echo e($customerRow['SN']); ?>"><?php echo e($customerRow['SN']); ?></td>
+                    <td data-label="Rx power" data-sort-key="power" data-sort-value="<?php echo is_numeric($powerValue) ? e($powerValue) : ''; ?>"><span class="<?php echo $powerClass; ?>"><?php echo e($powerText); ?></span></td>
+                    <td data-label="Distance" data-sort-key="distance" data-sort-value="<?php echo is_numeric($customerRow['DIST']) ? e($customerRow['DIST']) : ''; ?>"><?php echo e($distanceText); ?></td>
+                    <td data-label="Status" data-sort-key="status" data-sort-value="<?php echo $statusSortValue; ?>"><span class="rp-badge rp-badge-<?php echo $status[1]; ?>"><?php echo $status[0]; ?></span></td>
+                    <td data-label="Offline reason" data-sort-key="reason" data-sort-value="<?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?>"><?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?></td>
+                    <td data-label="Last poll" class="rp-updated-at" data-sort-key="polled" data-sort-value="<?php echo e($polledAt); ?>">
                         <?php echo e($polledAt ?: 'Not polled'); ?>
                         <?php if ($isStale) { ?><span class="rp-badge rp-badge-warning">Stale</span><?php } ?>
                     </td>

@@ -46,6 +46,44 @@ $(document).on('change', '#selectall', function () {
 	$(".case").prop("checked", $(this).prop('checked'));
 });
 
+$(document).on('click', '.rp-sort-button', function () {
+	var $button = $(this);
+	var $header = $button.closest('th');
+	var $table = $button.closest('table');
+	var sortKey = $button.attr('data-sort-key');
+	var direction = $header.attr('aria-sort') === 'ascending' ? -1 : 1;
+	var numericSort = sortKey === 'power' || sortKey === 'distance' || sortKey === 'status';
+	var rows = $table.find('tbody tr').get();
+
+	$table.find('thead th[aria-sort]').attr('aria-sort', 'none');
+	$header.attr('aria-sort', direction === 1 ? 'ascending' : 'descending');
+
+	rows.sort(function (leftRow, rightRow) {
+		var leftCell = $(leftRow).children('td').filter(function () {
+			return this.getAttribute('data-sort-key') === sortKey;
+		}).first();
+		var rightCell = $(rightRow).children('td').filter(function () {
+			return this.getAttribute('data-sort-key') === sortKey;
+		}).first();
+		var leftValue = leftCell.attr('data-sort-value') || '';
+		var rightValue = rightCell.attr('data-sort-value') || '';
+		var leftEmpty = leftValue === '';
+		var rightEmpty = rightValue === '';
+
+		if (leftEmpty || rightEmpty) {
+			return leftEmpty === rightEmpty ? 0 : (leftEmpty ? 1 : -1);
+		}
+		if (numericSort) {
+			return (parseFloat(leftValue) - parseFloat(rightValue)) * direction;
+		}
+		return leftValue.localeCompare(rightValue, undefined, {numeric: true, sensitivity: 'base'}) * direction;
+	});
+
+	$.each(rows, function (_, row) {
+		$table.children('tbody').append(row);
+	});
+});
+
 function getPage(customer_id, type) {
 	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
 	$('#output').html('<center><img src="pic/loading.gif" /></center>');
