@@ -1,0 +1,41 @@
+Raisepon JSON API
+=================
+
+All endpoints accept POST requests with JSON and return JSON. Use HTTPS in
+production. Do not place real passwords, JWTs, or customer data in documentation,
+source control, URLs, or logs.
+
+Authentication
+--------------
+POST api_login.php with local account credentials:
+
+    {"username":"YOUR_USERNAME","password":"YOUR_PASSWORD"}
+
+A successful response contains a short-lived `jwt`. Pass that value as the
+`jwt` property in the JSON body of each protected request. Tokens expire after
+one hour; obtain a new one by authenticating again. Keep the JWT signing secret
+(`RASEPON_JWT_SECRET`) private and rotate it if exposed.
+
+Endpoints
+---------
+
+* `get_services.php` — lists available services.
+* `get_customers.php` — lists customers.
+* `get_customers_one.php` — fetches one customer by `id` or `sn`.
+* `create_customer.php` — creates a customer; requires operator/admin access.
+* `update_customer.php` — updates a customer identified by `id` or `sn`; requires operator/admin access.
+* `delete_customer.php` — deletes a customer identified by `id` or `sn`; requires operator/admin access.
+* `validate_token.php` — validates a JWT.
+
+For example, a protected request includes the token alongside its endpoint
+parameters:
+
+    {"jwt":"JWT_FROM_LOGIN_RESPONSE","id":"CUSTOMER_ID"}
+
+Customer payload fields include `name`, `address`, `egn`, `sn`, `service`,
+`auto`, `state`, and `state_rf`. Fields required for create/update depend on the
+operation; the API responds with an HTTP status and a JSON `message`.
+
+Account roles are Visitor (3), Operator (6), and Admin (9). Configure CORS at the
+web server/API boundary for the clients that actually need browser access; CORS
+is not an authentication mechanism.

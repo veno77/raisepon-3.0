@@ -1,0 +1,108 @@
+<?php
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+	ini_set('session.use_strict_mode', '1');
+	ini_set('session.use_only_cookies', '1');
+	$isHttps = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && strtolower($_SERVER['HTTPS']) !== 'off';
+	session_set_cookie_params(array(
+		'lifetime' => 0,
+		'path' => '/',
+		'domain' => '',
+		'secure' => $isHttps,
+		'httponly' => true,
+		'samesite' => 'Lax',
+	));
+	session_start();
+}
+
+$scriptName = isset($_SERVER['SCRIPT_NAME']) ? basename($_SERVER['SCRIPT_NAME']) : '';
+$publicScripts = array('login.php', 'login_submit.php', 'logout.php');
+$isCli = PHP_SAPI === 'cli';
+if (!$isCli && !in_array($scriptName, $publicScripts, true) && empty($_SESSION['id'])) {
+	$isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH'])
+		&& strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+	if ($isAjax) {
+		http_response_code(401);
+		exit('Unauthorized');
+	}
+	header('Location: login.php');
+	exit;
+}
+
+$user_class = isset($_SESSION["type"]) ? (int) $_SESSION["type"] : 0;
+$cur_user_id = isset($_SESSION["id"]) ? $_SESSION["id"] : null;
+
+$pon_dropdown = array();
+
+function csrf_token() {
+	if (empty($_SESSION['csrf_token'])) {
+		$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+	}
+	return $_SESSION['csrf_token'];
+}
+
+function csrf_is_valid($token) {
+	return isset($_SESSION['csrf_token'])
+		&& is_string($token)
+		&& hash_equals($_SESSION['csrf_token'], $token);
+}
+
+if (!$isCli && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST'
+	&& !in_array($scriptName, array('login_submit.php'), true)) {
+	$csrfInput = isset($_POST['csrf_token']) ? $_POST['csrf_token']
+		: (isset($_POST['form_token']) ? $_POST['form_token']
+		: (isset($_SERVER['HTTP_X_CSRF_TOKEN']) ? $_SERVER['HTTP_X_CSRF_TOKEN'] : null));
+	if (!csrf_is_valid($csrfInput)) {
+		http_response_code(403);
+		exit('Invalid form submission. Refresh the page and try again.');
+	}
+}
+
+function raisepon_escape($value) {
+	return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+ini_set('display_errors','off');  
+
+$snmpbulkwalk = "/usr/local/bin/snmpbulkwalk";
+if(!is_file($snmpbulkwalk)) {
+	$snmpbulkwalk = "/usr/bin/snmpbulkwalk";
+}
+
+$snmpbulkget = "/usr/local/bin/snmpbulkget";
+if(!is_file($snmpbulkget)) {
+	$snmpbulkget = "/usr/bin/snmpbulkget";
+}
+
+function test_input($data) {
+	$data = trim($data);
+	$data = stripslashes($data);
+	$data = htmlspecialchars($data);
+	return $data;
+}
+
+function type2id($slot, $pon_port, $onu_id) {
+        $vif = "0001";
+        $slot = str_pad(decbin($slot),5, "0", STR_PAD_LEFT);
+        $pon_port = str_pad(decbin($pon_port), 6, "0", STR_PAD_LEFT);
+        $onu_id = str_pad(decbin($onu_id), 16, "0", STR_PAD_LEFT);
+        $big_onu_id = bindec($vif . $slot . "0" . $pon_port . $onu_id);
+        return $big_onu_id;
+}
+
+function type2ponid ($slot, $pon_port) {
+        $slot = decbin($slot);
+        $pon_port = str_pad(decbin($pon_port), 6, "0", STR_PAD_LEFT);
+        $pon_id = bindec($slot . $pon_port);
+        return $pon_id;
+}
+
+function id2type($id) {
+		$bin_id = decbin($id);
+		$onu_id = bindec(substr($bin_id, -16));
+		$pon_port = bindec(substr($bin_id, -22, 6));
+		$slot = bindec(substr($bin_id, -28, 5));
+		return array($slot, $pon_port, $onu_id);
+}
+
+?>

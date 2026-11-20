@@ -1,0 +1,113 @@
+#Update the repositories with the latest packages
+sudo apt-get update
+
+#Install Apache2
+sudo apt-get install apache2
+
+
+#install php 
+sudo apt-get install php
+
+#install php-mysql
+sudo apt-get install php-mysql
+
+#install net-snmp
+sudo apt-get install snmp
+
+#install php-snmp
+sudo apt-get install php-snmp
+
+#install rrd
+sudo apt-get install rrdtool
+
+#install php-rrd
+$sudo apt-get install php-rrd
+
+#start apache2
+$sudo service apache2 start
+
+#install git
+$sudo apt-get install git
+
+#go to apache root directory /var/www/html and fetch raisepon-2.0 repository
+$cd /var/www/html
+$sudo git clone https://github.com/veno77/raisepon-2.0.git
+
+#enter the raisepon-2.0/ dir and create rrd/ directory
+$cd raisepon-2.0
+$ mkdir rrd
+
+#grant privileges to the rrd dir for the web user
+$sudo chown -R www-data:www-data rrd
+
+#install Mysql/MariaDB server
+$sudo apt-get install mysql-server
+#install mydql pdo (replace X.x with your php version)
+
+$sudo apt-get install phpX.x-pdo-mysql
+
+#start mysql-server
+$sudo service mysqld start
+
+#login to mysql as root
+$sudo mysql
+
+#create database raisepon
+MariaDB [mysql]> create database raisepon;
+Query OK, 1 row affected (0.00 sec)
+
+#create a database user with a unique password and grant access only to 'raisepon'
+MariaDB [mysql]> create user 'raisepon'@'localhost' identified by 'REPLACE_WITH_A_UNIQUE_PASSWORD';
+Query OK, 0 rows affected (0.00 sec)
+
+#grant privileges to user raisepon for db 'raisepon'
+MariaDB [mysql]> grant all on raisepon.* to 'raisepon'@'localhost';
+Query OK, 0 rows affected (0.00 sec)
+
+#load the database schema and seed data
+$mysql -u raisepon -p raisepon < raisepon.sql 
+Enter password: 
+
+# Configure these environment variables for Apache and the scheduled PHP jobs.
+# Store them in server-managed configuration outside the repository and restrict
+# access to that configuration. Generate a JWT key with:
+#   php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+# Required: RASEPON_DB_USER, RASEPON_DB_PASSWORD, RASEPON_JWT_SECRET
+# Optional: RASEPON_DB_HOST (default localhost), RASEPON_DB_NAME (default raisepon),
+#           RASEPON_JWT_ISSUER (default Raisepon), RASEPON_JWT_AUDIENCE (default Raisepon)
+# The JWT key must be at least 32 characters. Do not commit these values.
+
+# For an existing installation, run:
+#   mysql -u raisepon -p raisepon < migrations/2026_password_hash_column.sql
+# Legacy SHA-1 account hashes are upgraded after the account's next successful login.
+
+
+
+#add the following lines in crontab 
+
+
+Add the following to your crontab if you want to have graphs:
+
+*/15 * * * *     www-data     /usr/bin/php -f /path/to/your/webcontent/update_rrd.php > /dev/null 2>&1
+
+Add this if you want ONUs added via cli or without authorization to the OLTs to be synchronized to the RAISEPON
+
+* */1 * * *     www-data     /usr/bin/php -f /path/to/your/webcontent/update_data.php > /dev/null 2>&1
+
+Add also this if you want to use AUTO ONU registering based on Illegal ONUs found in OLT devices:
+
+* * * * *     www-data     /usr/bin/php -f /path/to/your/webcontent/update_auto.php > /dev/null 2>&1
+
+Add this if you configure backup of the database and OLTs' startup-config via ftp:
+
+0 2 * * *     www-data     /usr/bin/php -f /path/to/your/webcontent/update_backup.php > /dev/null 2>&1
+
+
+#open your web browser and go to http://your-ip-address/raisepon-2.0/
+
+#The seed includes legacy example accounts. Before exposing this service, sign in,
+#set a unique administrator password, and remove or disable accounts you do not use.
+
+#add at least one OLT and PON port 
+
+
