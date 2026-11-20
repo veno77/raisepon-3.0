@@ -176,7 +176,24 @@ mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/migrations/2026_statu
 
 ## First login
 
-The SQL seed contains legacy example accounts. Before exposing the service, set a unique administrator password and remove or disable accounts you do not use.
+On a fresh import of `raisepon.sql`, sign in with the seeded administrator account:
+
+- Username: `admin`
+- Initial password: `admin123`
+
+The application does not force a password change at sign-in. Change the seeded
+password before exposing the site beyond a trusted setup network:
+
+1. Sign in as `admin`.
+2. Open **Accounts** in the top navigation.
+3. Select **Edit** on the `admin` row.
+4. Enter a new unique password of at least 8 characters. Do not leave the password
+  field blank; blank means keep the existing password.
+5. Keep the account type set to **Admin**, then select **Edit** to save.
+6. Sign out and sign back in with the new password to verify the change.
+
+The first successful sign-in also upgrades the seeded legacy password hash. Remove
+or disable any other seeded or unused accounts before exposing the service.
 
 ## Usage
 
