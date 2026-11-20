@@ -940,7 +940,10 @@ th[aria-sort="descending"] .rp-sort-button::after {
 }
 
 .rp-expanded-graphs > p {
-    margin: 0 0 16px;
+    display: table;
+    width: auto;
+    max-width: 100%;
+    margin: 0 auto 16px;
     padding: 12px;
     border: 1px solid var(--rp-border);
     border-radius: var(--rp-radius);
