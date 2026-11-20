@@ -56,8 +56,7 @@ CREATE TABLE `BACKUP` (
   `USERNAME` varchar(50) NOT NULL,
   `PASSWORD` varchar(50) NOT NULL,
   `DIRECTORY` varchar(50) NOT NULL,
-  PRIMARY KEY (`ID`),
-  UNIQUE KEY `uq_onu_dist_customer` (`CUSTOMERS_ID`)
+  PRIMARY KEY (`ID`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -461,7 +460,8 @@ CREATE TABLE `ONU_DIST` (
   `ID` int(11) NOT NULL AUTO_INCREMENT,
   `CUSTOMERS_ID` int(11) NOT NULL,
   `DIST` int(11) NOT NULL,
-  PRIMARY KEY (`ID`)
+  PRIMARY KEY (`ID`),
+  UNIQUE KEY `uq_onu_dist_customer` (`CUSTOMERS_ID`)
 ) ENGINE=InnoDB AUTO_INCREMENT=158 DEFAULT CHARSET=utf8;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
