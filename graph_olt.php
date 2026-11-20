@@ -53,7 +53,7 @@ if ($_GET) {
 		"COMMENT:  ",
 		"GPRINT:outbits:LAST:Last\: %6.2lf%Sbps\\r"
 		);
-		$opts3 = array( "--start", "-1m", "--lower-limit=0", "--vertical-label=B/s", "--title=Monthly Traffic $index",
+		$opts3 = array( "--start", "-1y", "--lower-limit=0", "--vertical-label=B/s", "--title=Yearly Traffic $index",
 		"DEF:inoctets=$rrd_name:input:AVERAGE",
 		"DEF:outoctets=$rrd_name:output:AVERAGE",
 		"CDEF:inbits=inoctets,8,*",
@@ -74,10 +74,10 @@ if ($_GET) {
 		);
 		$rrd_traffic_url = $ip_address . "_" . $index . "_traffic.gif"; 
 		$rrd_traffic_url_week = $ip_address . "_" . $index . "_traffic_week.gif";
-		$rrd_traffic_url_month = $ip_address . "_" . $index . "_traffic_month.gif";
+		$rrd_traffic_url_year = $ip_address . "_" . $index . "_traffic_year.gif";
 		$rrd_traffic = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url;
 		$rrd_traffic_week = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_week;
-		$rrd_traffic_month = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_month;
+		$rrd_traffic_year = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_year;
 		foreach (array('opts', 'opts2', 'opts3') as $optionName) {
 			if (isset($$optionName) && is_array($$optionName)) {
 				array_unshift($$optionName, '--width=1100', '--height=320');
@@ -86,7 +86,7 @@ if ($_GET) {
 
 		$ret = rrd_graph($rrd_traffic, $opts);
 		$ret = rrd_graph($rrd_traffic_week, $opts2);
-		$ret = rrd_graph($rrd_traffic_month, $opts3);
+		$ret = rrd_graph($rrd_traffic_year, $opts3);
 
 		if( !is_array($ret) )
 		{
@@ -97,7 +97,7 @@ if ($_GET) {
 	$graphTitle = 'Traffic graphs for port ' . (int) $index . ' ' . (string) $ifDescr;
 	print '<section class="rp-expanded-graphs" aria-label="Expanded OLT traffic graphs">';
 	print '<h3>' . htmlspecialchars($graphTitle, ENT_QUOTES, 'UTF-8') . '</h3>';
-	foreach (array($rrd_traffic_url, $rrd_traffic_url_week, $rrd_traffic_url_month) as $graphUrl) {
+	foreach (array($rrd_traffic_url, $rrd_traffic_url_week, $rrd_traffic_url_year) as $graphUrl) {
 		print '<p><img class="rp-expanded-graph" src="rrd/' . rawurlencode($graphUrl) . '" alt="' . htmlspecialchars($graphTitle, ENT_QUOTES, 'UTF-8') . ' chart"></p>';
 	}
 	print '</section>';

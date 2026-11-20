@@ -613,7 +613,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				"GPRINT:outbits:LAST:Last\: %6.2lf%Sbps\\r"
 				);
 		
-				array_unshift($opts, '--width=620', '--height=180');
+				array_unshift($opts, '--width=500', '--height=140');
 				$rrd_traffic_url = $ip_address . "_" . $index . "_traffic.gif";
 				$rrd_traffic = dirname(__FILE__) . "/rrd/" . $ip_address . "_" . $index . "_traffic.gif";		
 				$ret = rrd_graph($rrd_traffic, $opts);
@@ -644,7 +644,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		
 			$rrd_temp_url = $ip_address . "_temp.gif";
 			$rrd_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.gif";		
-			array_unshift($opts, '--width=620', '--height=180');
+			array_unshift($opts, '--width=500', '--height=140');
 			$ret = rrd_graph($rrd_temp, $opts);
 			if( !is_array($ret) )
 			{
@@ -685,7 +685,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 					"GPRINT:cpu$slot:LAST:Last\: %8.0lf%% \\r"				
 				);
 			}
-			array_unshift($opts, '--width=620', '--height=180');
+			array_unshift($opts, '--width=500', '--height=140');
 			$rrd_cpu_url = $ip_address . "_cpu.gif";
 			$rrd_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.gif";		
 			$ret = rrd_graph($rrd_cpu, $opts);
