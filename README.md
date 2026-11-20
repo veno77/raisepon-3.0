@@ -1,6 +1,8 @@
 # Raisepon 3.0
 
-Self-hosted PHP/MySQL subscriber management for supported RAISECOM GPON/GEPON OLTs and ONUs.
+Self-hosted PHP/MySQL subscriber management for supported RAISECOM GPON, GEPON, and XGSPON OLTs and ONUs.
+
+Raisepon 3.0 builds on Raisepon 2.0. Its modernization was developed with GitHub Copilot assistance using a vibe-coding workflow.
 
 The web interface uses PHP-rendered pages, Bootstrap, and jQuery. The JSON API uses PHP-JWT.
 
