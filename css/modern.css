@@ -919,6 +919,39 @@ th[aria-sort="descending"] .rp-sort-button::after {
     margin: 0 auto;
 }
 
+.rp-graph > img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 auto;
+}
+
+.rp-expanded-graphs {
+    width: 100%;
+}
+
+.rp-expanded-graphs > h3 {
+    margin: 0 0 12px;
+    font-size: 17px;
+}
+
+.rp-expanded-graphs > p {
+    margin: 0 0 16px;
+    padding: 12px;
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius);
+    background: #fff;
+    text-align: center;
+}
+
+.rp-expanded-graph {
+    display: block;
+    width: 100%;
+    max-width: 1100px;
+    height: auto;
+    margin: 0 auto;
+}
+
 .rp-updated-at {
     color: var(--rp-muted);
     font-size: 12px;

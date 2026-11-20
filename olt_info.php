@@ -589,8 +589,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		if ($status) {
 			$dot3StatsIndex = $snmp_obj->get_pon_oid("dot3StatsIndex", "OLT");
 			$output = $session->walk($dot3StatsIndex);
-			print "<div class=\"text-center\"><div class=\"table-responsive col-lg-11\"><table class=\"table text-center \"><tr>";
-			$end = "0";
+			print '<div class="rp-graphs-grid">';
 			foreach ($output as $oid => $index) {
 				$ifDescr = str_replace("\"", "", $session->get($snmp_obj->get_pon_oid("ifDescr", "OLT"). "." . $index));
 				$rrd_name = dirname(__FILE__) . "/rrd/" . $ip_address . "_". $index . "_traffic.rrd";
@@ -614,6 +613,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				"GPRINT:outbits:LAST:Last\: %6.2lf%Sbps\\r"
 				);
 		
+				array_unshift($opts, '--width=620', '--height=180');
 				$rrd_traffic_url = $ip_address . "_" . $index . "_traffic.gif";
 				$rrd_traffic = dirname(__FILE__) . "/rrd/" . $ip_address . "_" . $index . "_traffic.gif";		
 				$ret = rrd_graph($rrd_traffic, $opts);
@@ -623,12 +623,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 					echo "rrd_graph() ERROR: $err\n";
 				}
 				
-				print "<td><p onClick=\"graph_olt('". $ip_address . "', '" . $index . "', '" . $ifDescr . "');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p></td>";
-				$end++;
-				if ($end == "2") {
-					$end = "0";
-					print "</tr><tr>";
-				}
+				$trafficLabel = $ifDescr . ' traffic';
+				$ipArgument = htmlspecialchars(json_encode((string) $ip_address), ENT_QUOTES, 'UTF-8');
+				$descrArgument = htmlspecialchars(json_encode((string) $ifDescr), ENT_QUOTES, 'UTF-8');
+				print '<figure class="rp-graph"><figcaption>' . htmlspecialchars($trafficLabel, ENT_QUOTES, 'UTF-8') . '</figcaption>';
+				print '<button type="button" class="rp-graph-open" aria-label="Open ' . htmlspecialchars($trafficLabel, ENT_QUOTES, 'UTF-8') . ' graph" onclick="graph_olt(' . $ipArgument . ', ' . (int) $index . ', ' . $descrArgument . ');">';
+				print '<img src="rrd/' . rawurlencode($rrd_traffic_url) . '" alt="' . htmlspecialchars($trafficLabel, ENT_QUOTES, 'UTF-8') . ' chart" loading="lazy">';
+				print '</button></figure>';
 			}	
 			$rrd_name_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.rrd";
 			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=Temperature (°C)", "--title=OLT Temperature",
@@ -643,18 +644,14 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		
 			$rrd_temp_url = $ip_address . "_temp.gif";
 			$rrd_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.gif";		
+			array_unshift($opts, '--width=620', '--height=180');
 			$ret = rrd_graph($rrd_temp, $opts);
 			if( !is_array($ret) )
 			{
 				$err = rrd_error();
 				echo "rrd_graph() ERROR: $err\n";
 			}
-			print "<td><img src=\"rrd/" . $rrd_temp_url . "\"></img></td>";
-			$end++;
-			if ($end == "2") {
-				$end = "0";
-				print "</tr><tr>";
-			}
+			print '<figure class="rp-graph"><figcaption>Temperature</figcaption><img src="rrd/' . rawurlencode($rrd_temp_url) . '" alt="OLT temperature chart" loading="lazy"></figure>';
 			$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
 			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=Utilization %", "--title=OLT CPU");
 			$snmp_obj = new snmp_oid();
@@ -688,6 +685,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 					"GPRINT:cpu$slot:LAST:Last\: %8.0lf%% \\r"				
 				);
 			}
+			array_unshift($opts, '--width=620', '--height=180');
 			$rrd_cpu_url = $ip_address . "_cpu.gif";
 			$rrd_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.gif";		
 			$ret = rrd_graph($rrd_cpu, $opts);
@@ -696,9 +694,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				$err = rrd_error();
 				echo "rrd_graph() ERROR: $err\n";
 			}
-			print "<td><img src=\"rrd/" . $rrd_cpu_url . "\"></img></td>";
-			print "</tr>";
-			print "<table></div></div>";
+			print '<figure class="rp-graph"><figcaption>CPU utilization</figcaption><img src="rrd/' . rawurlencode($rrd_cpu_url) . '" alt="OLT CPU utilization chart" loading="lazy"></figure>';
+			print '</div>';
 		}
 	}
 }

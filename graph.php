@@ -233,6 +233,11 @@ if ($_GET) {
 			$rrd_traffic_week = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_week;
 			$rrd_traffic_month = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_month;
 			$rrd_traffic_year = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_year;
+			foreach (array('opts', 'opts2', 'opts3', 'opts4') as $optionName) {
+				if (isset($$optionName) && is_array($$optionName)) {
+					array_unshift($$optionName, '--width=1100', '--height=320');
+				}
+			}
 
 			$ret = rrd_graph($rrd_traffic, $opts);
 			$ret = rrd_graph($rrd_traffic_week, $opts2);
@@ -245,12 +250,12 @@ if ($_GET) {
 			echo "rrd_graph() ERROR: $err\n";
 			}
 		}
-	print "<center><h3>RRD $type Graphs ONU:" . $pon_onu_id ."</h3> ";
-	print "<p><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p>";
-	print "<p><img src=\"rrd/" . $rrd_traffic_url_week . "\"></img></p>";
-	print "<p><img src=\"rrd/" . $rrd_traffic_url_month . "\"></img></p>";
-	print "<p><img src=\"rrd/" . $rrd_traffic_url_year . "\"></img></p>";
-	print "<center>";
+	print '<section class="rp-expanded-graphs" aria-label="Expanded ONU graphs">';
+	print '<h3>ONU ' . htmlspecialchars((string) $pon_onu_id, ENT_QUOTES, 'UTF-8') . ' graph history</h3>';
+	foreach (array($rrd_traffic_url, $rrd_traffic_url_week, $rrd_traffic_url_month, $rrd_traffic_url_year) as $graphUrl) {
+		print '<p><img class="rp-expanded-graph" src="rrd/' . rawurlencode($graphUrl) . '" alt="' . htmlspecialchars((string) $type, ENT_QUOTES, 'UTF-8') . ' graph"></p>';
+	}
+	print '</section>';
 	}
 }
 ?>
