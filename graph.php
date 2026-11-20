@@ -235,7 +235,7 @@ if ($_GET) {
 			$rrd_traffic_year = dirname(__FILE__) . "/rrd/" . $rrd_traffic_url_year;
 			foreach (array('opts', 'opts2', 'opts3', 'opts4') as $optionName) {
 				if (isset($$optionName) && is_array($$optionName)) {
-					array_unshift($$optionName, '--width=1100', '--height=320');
+					array_unshift($$optionName, '--width=500', '--height=140');
 				}
 			}
 
