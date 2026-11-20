@@ -1,0 +1,124 @@
+<?php
+$workbenchSubmit = $index_obj->getSubmit();
+if ($workbenchSubmit === 'CONFIRM_DELETE') {
+    if ((int) $user_class < 9 || !csrf_is_valid(isset($_POST['csrf_token']) ? $_POST['csrf_token'] : null)) {
+        http_response_code(403);
+        exit('Forbidden');
+    }
+    $customerIds = isset($_POST['data']) && is_array($_POST['data']) ? $_POST['data'] : array();
+    foreach ($customerIds as $customerId) {
+        if (!is_scalar($customerId) || !ctype_digit((string) $customerId)) {
+            continue;
+        }
+        $customer = new customers();
+        $customer->setCustomer_id((string) $customerId);
+        $customer->get_data_customer();
+        $customer->delete_customer();
+    }
+    $index_obj->setOlt_id(isset($_POST['olt_id']) ? $_POST['olt_id'] : null);
+    $index_obj->setPon_id(isset($_POST['pon_id']) ? $_POST['pon_id'] : null);
+    $index_obj->setOnline('YES');
+    $index_obj->setOffline('YES');
+    $index_obj->setPending('YES');
+    $index_obj->setSubmit('LOAD');
+    $workbenchSubmit = 'LOAD';
+}
+
+$rows = $index_obj->build_table();
+if (!is_array($rows)) {
+    $rows = array();
+}
+$visibleRows = array();
+foreach ($rows as $customerRow) {
+    $statusCode = isset($customerRow['CACHED_STATUS']) ? (string) $customerRow['CACHED_STATUS'] : 'unknown';
+    if ($workbenchSubmit === 'LOAD') {
+        if ($statusCode === '1' && $index_obj->getOnline() !== 'YES') continue;
+        if ($statusCode === '2' && $index_obj->getPending() !== 'YES') continue;
+        if ($statusCode === '3' && $index_obj->getOffline() !== 'YES') continue;
+    }
+    $visibleRows[] = $customerRow;
+}
+
+$title = $workbenchSubmit === 'LOAD'
+    ? trim($OLT_NAME . ' / ' . $PON_NAME . ' (' . $SLOT_ID . '/' . $PORT_ID . ')', ' /()')
+    : ($workbenchSubmit === 'UNASSIGNED' ? 'Unassigned devices' : 'Search results');
+?>
+<?php if (!$isPartialRequest) { ?><div id="output"><?php } ?>
+<main class="rp-shell-content rp-results">
+    <header class="rp-page-header">
+        <div>
+            <h2><?php echo e($title); ?></h2>
+            <p class="rp-page-subtitle"><?php echo count($visibleRows); ?> device<?php echo count($visibleRows) === 1 ? '' : 's'; ?></p>
+        </div>
+        <?php if ($workbenchSubmit === 'LOAD' && (int) $user_class >= 9) { ?>
+        <div class="rp-page-actions">
+            <button type="button" class="btn btn-danger" onclick="delete_selected(<?php echo js($index_obj->getOlt_id()); ?>, <?php echo js($index_obj->getPon_id()); ?>);">Delete selected</button>
+        </div>
+        <?php } ?>
+    </header>
+
+    <div class="rp-table-wrap">
+        <table class="table table-hover rp-onu-table">
+            <thead>
+                <tr>
+                    <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><th scope="col"><input type="checkbox" id="selectall" aria-label="Select all devices"></th><?php } ?>
+                    <th scope="col">Location</th><th scope="col">Name</th><th scope="col">Address</th>
+                    <th scope="col">Service</th><th scope="col">Serial / MAC</th><th scope="col">Rx power</th>
+                    <th scope="col">Distance</th><th scope="col">Status</th><th scope="col">Offline reason</th>
+                    <th scope="col">Last poll</th><th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($visibleRows as $customerRow) {
+                    $statusCode = isset($customerRow['CACHED_STATUS']) ? (string) $customerRow['CACHED_STATUS'] : 'unknown';
+                    $statusLabels = array('1' => array('Online', 'online'), '2' => array('Pending', 'pending'), '3' => array('Offline', 'offline'));
+                    $status = isset($statusLabels[$statusCode]) ? $statusLabels[$statusCode] : array('Unknown', 'unknown');
+                    $powerValue = $statusCode === '1' && isset($customerRow['CACHED_RX_POWER']) ? $customerRow['CACHED_RX_POWER'] : null;
+                    $powerClass = !is_numeric($powerValue) ? 'rp-power-muted' : ((float) $powerValue < -25 ? 'rp-power-critical' : 'rp-power-good');
+                    $powerText = is_numeric($powerValue) ? number_format((float) $powerValue, 2) . ' dBm' : 'Unavailable';
+                    $distanceText = isset($customerRow['DIST']) && is_numeric($customerRow['DIST']) ? number_format((float) $customerRow['DIST']) . ' m' : 'Unavailable';
+                    $polledAt = isset($customerRow['STATUS_POLLED_AT']) ? $customerRow['STATUS_POLLED_AT'] : null;
+                    $isStale = !$polledAt || strtotime($polledAt) < time() - 1200;
+                ?>
+                <tr>
+                    <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><td data-label="Select"><input type="checkbox" class="case" name="check_list[]" value="<?php echo e($customerRow['ID']); ?>" aria-label="Select <?php echo e($customerRow['NAME']); ?>"></td><?php } ?>
+                    <td data-label="Location"><?php echo e($customerRow['OLT_NAME'] . '/' . $customerRow['SLOT_ID'] . '/' . $customerRow['PORT_ID'] . '/' . $customerRow['PON_ONU_ID']); ?></td>
+                    <td data-label="Name"><?php echo e($customerRow['NAME']); ?></td>
+                    <td data-label="Address"><?php echo e($customerRow['ADDRESS']); ?></td>
+                    <td data-label="Service"><?php echo e($customerRow['SERVICE_NAME']); ?></td>
+                    <td data-label="Serial / MAC"><?php echo e($customerRow['SN']); ?></td>
+                    <td data-label="Rx power"><span class="<?php echo $powerClass; ?>"><?php echo e($powerText); ?></span></td>
+                    <td data-label="Distance"><?php echo e($distanceText); ?></td>
+                    <td data-label="Status"><span class="rp-badge rp-badge-<?php echo $status[1]; ?>"><?php echo $status[0]; ?></span></td>
+                    <td data-label="Offline reason"><?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?></td>
+                    <td data-label="Last poll" class="rp-updated-at">
+                        <?php echo e($polledAt ?: 'Not polled'); ?>
+                        <?php if ($isStale) { ?><span class="rp-badge rp-badge-warning">Stale</span><?php } ?>
+                    </td>
+                    <td data-label="Actions"><div class="rp-row-actions">
+                        <?php if (!empty($customerRow['PON_ID'])) { ?><a class="btn btn-default btn-sm" href="onu_details.php?id=<?php echo rawurlencode((string) $customerRow['ID']); ?>">Details</a><?php } ?>
+                        <?php if ((int) $user_class >= 6) {
+                            if ($workbenchSubmit === 'SEARCH') { ?>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomerSearch(<?php echo js($customerRow['ID']); ?>, 'SEARCH');">Edit</button>
+                            <?php } else { ?>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomer(<?php echo js($customerRow['ID']); ?>, 'YES', 'YES', 'YES', '<?php echo e($workbenchSubmit); ?>');">Edit</button>
+                            <?php }
+                        } ?>
+                    </div></td>
+                </tr>
+                <?php } ?>
+                <?php if (empty($visibleRows)) { ?><tr><td colspan="12" class="text-muted">No devices match these filters.</td></tr><?php } ?>
+            </tbody>
+        </table>
+    </div>
+</main>
+<?php if (!$isPartialRequest) { ?></div><?php } ?>
+<?php if (!$isPartialRequest) { ?>
+<div class="modal fade" id="myModal" role="dialog" aria-labelledby="onu-modal-title" aria-modal="true">
+    <div class="modal-dialog"><div class="modal-content">
+        <div class="modal-header"><button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button><h2 class="modal-title" id="onu-modal-title">ONU</h2></div>
+        <div class="modal-body" id="modalbody"></div>
+        <div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">Close</button></div>
+    </div></div>
+</div>
+<?php } ?>

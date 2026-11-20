@@ -94,19 +94,28 @@ function snmp_walk_safe($ip, $community, $oid) {
 
 try {
 	$conn = db_connect::getInstance();
-	$result = $conn->db->query("SELECT ID, NAME, MODEL, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, RO, RW from OLT");
+	$result = $conn->db->query("SELECT OLT.ID, OLT.NAME, OLT.MODEL, INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS, OLT.RO, OLT.RW, OLT_MODEL.TYPE FROM OLT LEFT JOIN OLT_MODEL ON OLT.MODEL = OLT_MODEL.ID");
 } catch (PDOException $e) {
 	$error = "Connection Failed:" . $e->getMessage() . "\n";
 	return $error;
 }
+$oltStatusCacheStmt = $db->prepare("INSERT INTO OLT_STATUS_CACHE (OLT_ID, STATUS, POLLED_AT) VALUES (:id, :status, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), TEMPERATURE = IF(VALUES(STATUS) = 'online', TEMPERATURE, NULL), CPU_LOAD = IF(VALUES(STATUS) = 'online', CPU_LOAD, NULL), UPTIME_TICKS = IF(VALUES(STATUS) = 'online', UPTIME_TICKS, NULL), POLLED_AT = VALUES(POLLED_AT)");
+$unknownOnuCacheStmt = $db->prepare("INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) SELECT ID, 'unknown', NULL, NOW() FROM CUSTOMERS WHERE OLT = :olt ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = NULL, POLLED_AT = VALUES(POLLED_AT)");
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	$ip_address = $row["IP_ADDRESS"];
-	$olt_status_oid = get_oid_cached("olt_status_oid", "OLT");
+	$olt_status_type = $row['TYPE'] === 'XGSPON' ? 'XGSPON_OLT' : 'OLT';
+	$olt_status_oid = get_oid_cached("olt_status_oid", $olt_status_type);
 	$olt_status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $olt_status_oid);
 	if (!empty($olt_status)) {
 		$ip_address_state[$ip_address] = "up";
+		$cacheStatus = 'online';
 	}else {
 		$ip_address_state[$ip_address] = "down";
+		$cacheStatus = 'offline';
+	}
+	$oltStatusCacheStmt->execute(array(':id' => $row['ID'], ':status' => $cacheStatus));
+	if ($cacheStatus === 'offline') {
+		$unknownOnuCacheStmt->execute(array(':olt' => $row['ID']));
 	}
 }
 
@@ -129,7 +138,8 @@ try {
 	exit;
 }
 
-
+$onuStatusCacheStmt = $db->prepare('INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) VALUES (:id, :status, :reason, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = VALUES(OFFLINE_REASON), POLLED_AT = VALUES(POLLED_AT)');
+$onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) VALUES (:id, :distance) ON DUPLICATE KEY UPDATE DIST = VALUES(DIST)');
 
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
@@ -206,6 +216,35 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			//GET STATUS via SNMP
 			$status_oid = get_oid_cached("onu_status_oid", $row['PON_TYPE']) . "." . $big_onu_id;
 			$status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $status_oid);
+			$statusCode = in_array((string) $status, array('1', '2', '3'), true) ? (string) $status : 'unknown';
+			$offlineReason = null;
+			if ($statusCode === '2' || $statusCode === '3') {
+				$reasonOid = get_oid_cached('onu_offline_reason_oid', $row['PON_TYPE']) . '.' . $big_onu_id;
+				$reasonValue = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $reasonOid);
+				$offlineReason = $reasonValue === false ? null : (string) $reasonValue;
+			}
+			$onuStatusCacheStmt->execute(array(
+				':id' => $id,
+				':status' => $statusCode,
+				':reason' => $offlineReason,
+			));
+			if ($statusCode === '1') {
+				$distance = null;
+				if ($pon_type === 'GPON' || $pon_type === 'XGSPON') {
+					$distanceOid = get_oid_cached('onu_register_distance_oid', $pon_type) . '.' . $big_onu_id;
+					$distanceValue = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $distanceOid);
+					$distance = is_numeric($distanceValue) ? (int) $distanceValue : null;
+				} elseif ($pon_type === 'EPON') {
+					$rttOid = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
+					$rtt = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rttOid);
+					if (is_numeric($rtt)) {
+						$distance = (int) $rtt <= 46 ? 1 : (int) round(((float) $rtt - 46) * 1.6);
+					}
+				}
+				if ($distance !== null) {
+					$onuDistanceCacheStmt->execute(array(':id' => $id, ':distance' => $distance));
+				}
+			}
 			if ($status == "1") {
 				echo $sn . "\n";
 				$octets_in_ethernet = get_oid_cached("uni_octets_in_ethernet_oid", $row['PON_TYPE']) . ".";
@@ -340,6 +379,7 @@ try {
 	echo "Connection Failed:" . $e->getMessage() . "\n";
 	exit;
 }
+$oltMetricsCacheStmt = $db->prepare('UPDATE OLT_STATUS_CACHE SET TEMPERATURE = :temperature, CPU_LOAD = :cpu, UPTIME_TICKS = :uptime, POLLED_AT = NOW() WHERE OLT_ID = :id');
 
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	$ip_address = $row['IP_ADDRESS'];
@@ -421,6 +461,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$rrd_name_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.rrd";
 		$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
 		$olt_temp = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $olt_temp_oid);
+		$temperatureCache = is_numeric($olt_temp) ? (float) $olt_temp : null;
 		if(!is_file($rrd_name_temp)){
 			$opts = array( "--step", "300", "--start", "0",
 			   "DS:temp:GAUGE:1800:0:100",
@@ -470,12 +511,28 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		}
 
 		$olt_cpu = "";
+		$cpuLoadValues = array();
 		foreach ($cpus as $cpu_oid => $cpu) {
 			$slot = str_replace($olt_cpu_oid, '', substr($cpu_oid, 0, -1));
 			$slot = str_replace('.','',$slot);
 			array_push($opts, "DS:cpu$slot:GAUGE:1800:0:100");
 			$olt_cpu = $cpu/100;
+			$cpuLoad = (float) $cpu;
+			if ($olt_type == "XGSPON") {
+				$cpuLoad = $cpuLoad / 100;
+			}
+			$cpuLoadValues[] = $cpuLoad;
 		}
+		$cpuCache = count($cpuLoadValues) > 0 ? array_sum($cpuLoadValues) / count($cpuLoadValues) : null;
+		$uptimeType = $olt_type == "XGSPON" ? "XGSPON_OLT" : "OLT";
+		$uptimeCache = snmp_get_safe($ip_address, $ro, get_oid_cached("sys_uptime_oid", $uptimeType));
+		$uptimeCache = is_numeric($uptimeCache) ? (int) $uptimeCache : null;
+		$oltMetricsCacheStmt->execute(array(
+			':temperature' => $temperatureCache,
+			':cpu' => $cpuCache,
+			':uptime' => $uptimeCache,
+			':id' => $row['ID'],
+		));
 
 		array_push($opts,
 			   "RRA:AVERAGE:0.5:1:600",

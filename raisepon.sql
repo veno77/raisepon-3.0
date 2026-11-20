@@ -491,6 +491,34 @@ CREATE TABLE `ONU_RX_POWER` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `OLT_STATUS_CACHE`
+--
+
+DROP TABLE IF EXISTS `OLT_STATUS_CACHE`;
+CREATE TABLE `OLT_STATUS_CACHE` (
+  `OLT_ID` int(11) NOT NULL,
+  `STATUS` varchar(16) NOT NULL,
+  `TEMPERATURE` decimal(8,2) DEFAULT NULL,
+  `CPU_LOAD` decimal(6,2) DEFAULT NULL,
+  `UPTIME_TICKS` bigint(20) unsigned DEFAULT NULL,
+  `POLLED_AT` datetime NOT NULL,
+  PRIMARY KEY (`OLT_ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+--
+-- Table structure for table `ONU_STATUS_CACHE`
+--
+
+DROP TABLE IF EXISTS `ONU_STATUS_CACHE`;
+CREATE TABLE `ONU_STATUS_CACHE` (
+  `CUSTOMERS_ID` int(11) NOT NULL,
+  `STATUS` varchar(16) NOT NULL,
+  `OFFLINE_REASON` varchar(64) DEFAULT NULL,
+  `POLLED_AT` datetime NOT NULL,
+  PRIMARY KEY (`CUSTOMERS_ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+--
 -- Dumping data for table `ONU_RX_POWER`
 --
 

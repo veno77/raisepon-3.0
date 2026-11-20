@@ -324,6 +324,24 @@ CREATE TABLE `ONU_RX_POWER` (
 ) ENGINE=InnoDB AUTO_INCREMENT=156 DEFAULT CHARSET=utf8;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
+CREATE TABLE `OLT_STATUS_CACHE` (
+  `OLT_ID` int(11) NOT NULL,
+  `STATUS` varchar(16) NOT NULL,
+  `TEMPERATURE` decimal(8,2) DEFAULT NULL,
+  `CPU_LOAD` decimal(6,2) DEFAULT NULL,
+  `UPTIME_TICKS` bigint(20) unsigned DEFAULT NULL,
+  `POLLED_AT` datetime NOT NULL,
+  PRIMARY KEY (`OLT_ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE `ONU_STATUS_CACHE` (
+  `CUSTOMERS_ID` int(11) NOT NULL,
+  `STATUS` varchar(16) NOT NULL,
+  `OFFLINE_REASON` varchar(64) DEFAULT NULL,
+  `POLLED_AT` datetime NOT NULL,
+  PRIMARY KEY (`CUSTOMERS_ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 --
 -- Table structure for table `PON`
 --

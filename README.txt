@@ -27,7 +27,10 @@ in server-managed environment configuration (not in this repository). Optional
 RASEPON_DB_HOST and RASEPON_DB_NAME default to localhost and raisepon. The JWT
 secret must be at least 32 characters. Configure the same values for Apache and
 the scheduled PHP jobs. Existing installs must run
-migrations/2026_password_hash_column.sql before password-hash migration is enabled.
+migrations/2026_password_hash_column.sql before password-hash migration is enabled,
+and migrations/2026_status_cache_tables.sql before running the updated poller.
+The scheduled update_rrd.php job refreshes OLT/ONU status and optical-power caches;
+status appears as unknown until its first successful poll.
 
 
 Add the following to your crontab if you want to have graphs:

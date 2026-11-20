@@ -79,7 +79,10 @@ Enter password:
 
 # For an existing installation, run:
 #   mysql -u raisepon -p raisepon < migrations/2026_password_hash_column.sql
+#   mysql -u raisepon -p raisepon < migrations/2026_status_cache_tables.sql
 # Legacy SHA-1 account hashes are upgraded after the account's next successful login.
+# update_rrd.php refreshes OLT/ONU health caches; devices show Unknown until the
+# first successful scheduled poll.
 
 
 

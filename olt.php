@@ -1,221 +1,142 @@
 <?php
-include ("common.php");
-include ("header.php");
-include ("navigation.php");
-include ("classes/olt_class.php");
-include ("classes/snmp_class.php");
+require_once __DIR__ . '/common.php';
+if ((int) $user_class < 6) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+require_once __DIR__ . '/header.php';
+require_once __DIR__ . '/navigation.php';
+require_once __DIR__ . '/classes/olt_class.php';
 
-if ($user_class < "6")
-	exit();
+function olt_page_escape($value) {
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
 
-$olt_obj = new olt(); 
+$olt_obj = new olt();
+$notice = null;
+$noticeType = 'success';
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $submit = $olt_obj->getSubmit();
+    if ($submit === 'ADD') {
+        $error = $olt_obj->create_olt();
+        $notice = !empty($error) ? $error : 'OLT added.';
+        $noticeType = !empty($error) ? 'danger' : 'success';
+    } elseif ($submit === 'EDIT') {
+        $error = $olt_obj->edit_olt();
+        $notice = !empty($error) ? $error : 'OLT updated.';
+        $noticeType = !empty($error) ? 'danger' : 'success';
+    } elseif ($submit === 'DELETE') {
+        $error = $olt_obj->delete_olt();
+        $notice = !empty($error) ? $error : 'OLT deleted.';
+        $noticeType = !empty($error) ? 'danger' : 'success';
+    } elseif ($submit === 'SAVE') {
+        $error = $olt_obj->save_olt();
+        $notice = !empty($error) ? $error : 'OLT configuration save requested.';
+        $noticeType = !empty($error) ? 'danger' : 'success';
+    }
+}
 
-	// ADD OLT
-	if ($olt_obj->getSubmit() == "ADD") {
-		if (!empty($olt_obj->getName()) && !empty($olt_obj->getOlt_ip_address()) && !empty($olt_obj->getSnmp_community_ro()) && !empty($olt_obj->getSnmp_community_rw()) && !empty($olt_obj->getOlt_model())) {
-			$error = $olt_obj->create_olt();	
-			if (isset($error)) {
-				echo $error;	
-			}else{
-				echo "<center><div class=\"bg-success  text-white\">OLT added Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Name, OLT IP_Address, RO and RW Communities and OLT Model are required fields!</div></center>";
-		}
-	}
-
-	// EDIT OLT
-	if ($olt_obj->getSubmit() == "EDIT") {
-		if (!empty($olt_obj->getOlt_id()) && !empty($olt_obj->getName()) && !empty($olt_obj->getOlt_ip_address()) && !empty($olt_obj->getSnmp_community_ro()) && !empty($olt_obj->getSnmp_community_rw()) && !empty($olt_obj->getOlt_model())) {
-			$error = $olt_obj->edit_olt();
-			if (isset($error)) {
-				echo $error;	
-			}else{
-				print "<center><div class=\"bg-success  text-white\">OLT Edited Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Name, OLT IP_Address, RO and RW Communities and OLT Model are required fields! Or you are missing OLT_ID!</div></center>";
-		}
-	}
-	
-	// DELETE OLT
-	if ($olt_obj->getSubmit() == "DELETE") {
-		if (!empty($olt_obj->getOlt_id())) {
-		$error = $olt_obj->delete_olt();
-			if (isset($error)) {
-				echo $error;	
-			}else{
-				print "<center><div class=\"bg-success  text-white\">OLT Deleted Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: OLT_ID missing!</div></center>";
-		
-		}
-	}
-	
-	//SAVE OLT CONFIG
-	if ($olt_obj->getSubmit() == "SAVE") {
-		if (!empty($olt_obj->getOlt_id())) {
-		$error = $olt_obj->save_olt();
-			if (isset($error)) {
-				echo $error;	
-			}else{
-				print "<center><div class=\"bg-success  text-white\">OLT Config Saved Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: OLT_ID missing!</div></center>";
-		
-		}
-	}
+$rows = $olt_obj->build_table_olt();
+if (!is_array($rows)) {
+    $rows = array();
+    $notice = 'Unable to load OLT data.';
+    $noticeType = 'danger';
 }
 ?>
-<div class="container">
-	<div class="text-center">
-		<div class="page-header">
-			<h2>OLT Configuration</h2>
-		</div>
-	</div>
-	<div class=row>
-		<div class="text-center">
-			<div class="table-responsive">
-				<table class="table table-bordered table-condensed table-hover">
-					<thead>
-					  <tr>
-						<th>Name</th>
-						<th>Model</th>
-						<th>IP Address</th>
-						<th>R/O</th>
-						<th>R/W</th>
-						<th>Status</th>
-						<th>Temp</th>
-						<th>CPU</th>
-						<th>Uptime</th>
-						<th>Backup</th>
-						<th>Info</th>
-						<th>Config</th>
-						<th>Edit</th>
-					  </tr>
-					</thead>
-					<tbody>
-					<?php
-					$rows = $olt_obj->build_table_olt(); 
-					foreach ($rows as $row) {
-						$snmp_obj = new snmp_oid();
-						snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
-						$session = new SNMP(SNMP::VERSION_2C, $row['IP_ADDRESS'], $row['RO'], 1500000, 3);
-						if ($row['TYPE'] == "XGSPON") {
-							$status = $session->get($snmp_obj->get_pon_oid("olt_status_oid", "XGSPON_OLT"));
-						}else{
-							$status = $session->get($snmp_obj->get_pon_oid("olt_status_oid", "OLT"));
+<main class="rp-shell-content">
+    <header class="rp-page-header">
+        <div>
+            <h1>OLT fleet</h1>
+            <p class="rp-page-subtitle">Device health and configuration overview</p>
+        </div>
+        <div class="rp-page-actions">
+            <button type="button" class="btn btn-primary" onclick="getOlt();">Add OLT</button>
+        </div>
+    </header>
 
-						}
-						$temp = '';
-						$save = '';
-						$cpu = '';
-						$sysuptime = '';
-						$slot = '';
-						$total_cpu = "";
-						if ($status) {
-							$status = "<font color=green>Online</font>";
-							$session = new SNMP(SNMP::VERSION_2C, $row['IP_ADDRESS'], $row['RO']);
-							if ($row['TYPE'] == "XGSPON") {
-								$temp = $session->get($snmp_obj->get_pon_oid("olt_temp_oid", "XGSPON_OLT"));
-							}else{
-								$temp = $session->get($snmp_obj->get_pon_oid("olt_temp_oid", "OLT"));
-							}
-							if ($temp > '65') {
-								$temp = "<font color=red>" . $temp . "\xc2\xb0C</font>";
-							}else {
-								$temp = $temp . "\xc2\xb0C";
-							}
-							snmp_set_oid_output_format(SNMP_OID_OUTPUT_NUMERIC);
-							snmp_set_quick_print(TRUE);
-							snmp_set_enum_print(TRUE);
-							snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
-							$session = new SNMP(SNMP::VERSION_1, $row['IP_ADDRESS'], $row['RO']);
-							if ($row['TYPE'] == "XGSPON") {							
-								$olt_cpu_oid = $snmp_obj->get_pon_oid("olt_cpu_oid", "XGSPON_OLT");
-							}else{
-								$olt_cpu_oid = $snmp_obj->get_pon_oid("olt_cpu_oid", "OLT");
-							}
-							$cpus = $session->walk($olt_cpu_oid);
-							foreach ($cpus as $cpu_oid => $cpu) {
-								$slot = str_replace($olt_cpu_oid, '', substr($cpu_oid, 0, -1));
-								$slot = str_replace('.','',$slot);
-								if ($row['TYPE'] == "XGSPON")
-									$cpu = $cpu/100;
-								if ($cpu > '50') {
-									$cpu = "Slot" . $slot . ": <font color=red>" . $cpu . "%</font>";
-								}else{
-									$cpu = "Slot" . $slot . ": " . $cpu . "%";
-								}
-								$total_cpu = $total_cpu . $cpu . "<br>";
-							}
-							snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
-							$session = new SNMP(SNMP::VERSION_2C, $row['IP_ADDRESS'], $row['RO']);
-							if ($row['TYPE'] == "XGSPON") {														
-								$sysuptime = $session->get($snmp_obj->get_pon_oid("sys_uptime_oid", "XGSPON_OLT"));
-							}else{
-								$sysuptime = $session->get($snmp_obj->get_pon_oid("sys_uptime_oid", "OLT"));
-							}
-							$sysuptime_days = floor($sysuptime/(100*3600*24));
-							$sysuptime_hours = $sysuptime/(100*3600)%24;
-							$sysuptime_minutes = $sysuptime/(100*60)%60;
-							$sysuptime = $sysuptime_days . " day(s) " . $sysuptime_hours . " hour(s) " . $sysuptime_minutes . " minutes";
-							$save = '<form action="olt.php" method="post"><input type="hidden" name="olt_id" value="' . $row['ID'] .'"><button type="submit" class="btn btn-default" name="SUBMIT" value="SAVE">SAVE</button></form>';
-						}else{
-							$status = "<font color=red>Offline</font>";
-						}
-					
-						//	print "<tr><td>" . $row{'NAME'} . "</td><td>" .$row{'OLT_NAME'} . "</td><td>" . $row{'IP_ADDRESS'} . "</td><td>" . $row{'RO'} . "</td><td>" . $row{'RW'} . "</td><td>" . $status . "</td><td>" . $temp .  "</td><td>" . $cpu . "</td><td>" . $save . "</td></tr>";
-						?>
-						<tr>
-							<td><?php echo $row['NAME']; ?></td>
-							<td><?php echo $row['OLT_NAME']; ?></td>
-							<td><?php echo $row['IP_ADDRESS']; ?></td>
-							<td><?php echo $row['RO']; ?></td>
-							<td><?php echo $row['RW']; ?></td>
-							<td><?php echo $status; ?></td>
-							<td><?php echo $temp; ?></td>
-							<td><?php echo $total_cpu; ?></td>
-							<td><?php echo $sysuptime; ?></td>
-							<td><?php echo $row['BACKUP_NAME']; ?></td>
-							<td><?php echo "<a href=\"olt_details.php?id=" . $row['ID'] . "\">"; ?><button type="button" class="btn btn-default">INFO</button></a></td>
-							<td><?php echo $save; ?></td>
-							<td><button type="button" class="btn btn-default" onClick="getOlt('<?php echo $row['ID']; ?>');">EDIT</button></td>
-						</tr>
-						<?php
-						}
-						?>
-					</tbody>
-				</table>
-			</div>
-		</div> 
-	</div>
+    <?php if ($notice !== null) { ?>
+    <div class="rp-alert rp-alert-<?php echo olt_page_escape($noticeType); ?>" role="status">
+        <?php echo olt_page_escape($notice); ?>
+    </div>
+    <?php } ?>
+
+    <div class="rp-table-wrap">
+        <table class="table table-hover">
+            <thead>
+                <tr>
+                    <th scope="col">OLT</th>
+                    <th scope="col">Model</th>
+                    <th scope="col">IP address</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Temperature</th>
+                    <th scope="col">CPU</th>
+                    <th scope="col">Uptime</th>
+                    <th scope="col">Last poll</th>
+                    <th scope="col">Backup</th>
+                    <th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($rows as $row) {
+                    $cachedStatus = isset($row['CACHED_STATUS']) ? $row['CACHED_STATUS'] : 'unknown';
+                    $statusClass = $cachedStatus === 'online' ? 'online' : ($cachedStatus === 'offline' ? 'offline' : 'unknown');
+                    $temperature = isset($row['CACHED_TEMPERATURE']) && is_numeric($row['CACHED_TEMPERATURE'])
+                        ? number_format((float) $row['CACHED_TEMPERATURE'], 1) . '&deg;C'
+                        : 'Unavailable';
+                    $cpu = isset($row['CACHED_CPU_LOAD']) && is_numeric($row['CACHED_CPU_LOAD'])
+                        ? number_format((float) $row['CACHED_CPU_LOAD'], 1) . '%'
+                        : 'Unavailable';
+                    $uptimeTicks = isset($row['CACHED_UPTIME_TICKS']) ? (int) $row['CACHED_UPTIME_TICKS'] : 0;
+                    $uptimeSeconds = (int) floor($uptimeTicks / 100);
+                    $uptime = $uptimeSeconds > 0
+                        ? floor($uptimeSeconds / 86400) . 'd ' . floor(($uptimeSeconds % 86400) / 3600) . 'h'
+                        : 'Unavailable';
+                    $isOnline = $cachedStatus === 'online';
+                ?>
+                <tr>
+                    <td><strong><?php echo olt_page_escape($row['NAME']); ?></strong></td>
+                    <td><?php echo olt_page_escape($row['OLT_NAME']); ?></td>
+                    <td><?php echo olt_page_escape($row['IP_ADDRESS']); ?></td>
+                    <td><span class="rp-badge rp-badge-<?php echo olt_page_escape($statusClass); ?>"><?php echo ucfirst(olt_page_escape($cachedStatus)); ?></span></td>
+                    <td><?php echo $temperature; ?></td>
+                    <td><?php echo $cpu; ?></td>
+                    <td><?php echo olt_page_escape($uptime); ?></td>
+                    <td class="rp-updated-at"><?php echo olt_page_escape($row['STATUS_POLLED_AT'] ?: 'Not polled yet'); ?></td>
+                    <td><?php echo olt_page_escape($row['BACKUP_NAME'] ?: 'Not configured'); ?></td>
+                    <td>
+                        <div class="rp-row-actions">
+                            <a class="btn btn-default btn-sm" href="olt_details.php?id=<?php echo rawurlencode((string) $row['ID']); ?>">Details</a>
+                            <?php if ($isOnline) { ?>
+                            <form action="olt.php" method="post" class="rp-inline-form">
+                                <input type="hidden" name="olt_id" value="<?php echo olt_page_escape($row['ID']); ?>">
+                                <button type="submit" class="btn btn-default btn-sm" name="SUBMIT" value="SAVE">Save config</button>
+                            </form>
+                            <?php } ?>
+                            <button type="button" class="btn btn-default btn-sm" onclick="getOlt(<?php echo (int) $row['ID']; ?>);">Edit</button>
+                        </div>
+                    </td>
+                </tr>
+                <?php } ?>
+                <?php if (empty($rows)) { ?>
+                <tr><td colspan="10" class="text-muted">No OLTs configured.</td></tr>
+                <?php } ?>
+            </tbody>
+        </table>
+    </div>
+</main>
+
+<div class="modal fade" id="myModal" role="dialog" aria-labelledby="olt-modal-title" aria-modal="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button>
+                <h2 class="modal-title" id="olt-modal-title">OLT configuration</h2>
+            </div>
+            <div class="modal-body" id="modalbody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
 </div>
-<div class="container">
-	<div class="row">
-		<div class="text-center">
-				<button type="button" class="btn btn-info" onClick="getOlt();">ADD NEW OLT</button>
-		</div>
-	</div>
-	<div class="modal fade" id="myModal" role="dialog">
-		<div class="modal-dialog"> 
-			  <!-- Modal content-->
-				<div class="modal-content">
-					<div class="modal-header">
-						<button type="button" class="close" data-dismiss="modal">&times;</button>
-						<h4 class="modal-title">OLT</h4>
-					</div>
-					<div class="modal-body" id="modalbody">
-					</div>
-					<div class="modal-footer">
-					<button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
-				</div>
-			</div>
-		</div>
-	</div>
-</div>				
-

@@ -21,7 +21,7 @@ $customers_obj = new customers();
 	});
 */
 </script>
-<form id="contact_form" action="customers.php" method="post">
+<form id="contact_form" action="customers.php" method="post" class="rp-form">
 <?php if (null !== $customers_obj->getCustomers_id()) {
 	$customers_obj->get_data_customer();					
 	print "<input type=\"hidden\" name=\"customers_id\" value=\"". $customers_obj->getCustomers_id() ."\">";
@@ -47,11 +47,13 @@ $customers_obj = new customers();
 	print "<input type=\"hidden\" name=\"state_rf\" value=\"". $customers_obj->getState_rf() ."\">";	
 }
 ?>
+<section class="rp-form-section" aria-labelledby="customer-details-heading">
+	<h3 id="customer-details-heading">Subscriber details</h3>
 <div class="row">
 	<div class="col-md-4 col-md-offset-2">
 		<div class="form-group">
 			<label for="name">Name*</label>
-			<input type="text" name="name" class="form-control" placeholder="Name" aria-describedby="sizing-addon1" id="name" <?php if(!empty($customers_obj->getName())) print "value=\"" . $customers_obj->getName() . "\""; ?> >
+			<input type="text" name="name" class="form-control" placeholder="Name" id="name" autocomplete="name" required <?php if(!empty($customers_obj->getName())) print "value=\"" . $customers_obj->getName() . "\""; ?> >
 		</div>
 	</div>
 	<div class="col-md-4">
@@ -61,6 +63,9 @@ $customers_obj = new customers();
 		</div>
 	</div>
 </div>
+ </section>
+<section class="rp-form-section" aria-labelledby="network-assignment-heading">
+	<h3 id="network-assignment-heading">Network assignment</h3>
 <div class="row">
 	<div class="col-md-8 col-md-offset-2">
 		<div class="form-group">
@@ -135,7 +140,7 @@ $customers_obj = new customers();
 	<div class="col-md-4">
 		<div class="form-group">
 			<label for="sn">SN/MAC*</label>
-			<input type="text" name="sn" maxlength="17" size="17" class="form-control" placeholder="SN/MAC" aria-describedby="sizing-addon1" id="sn" <?php if(!empty($customers_obj->getSn())) print "value=\"" . $customers_obj->getSn() . "\""; ?> >
+			<input type="text" name="sn" maxlength="17" size="17" class="form-control" placeholder="SN/MAC" id="sn" autocapitalize="characters" required <?php if(!empty($customers_obj->getSn())) print "value=\"" . $customers_obj->getSn() . "\""; ?> >
 		</div>
 	</div>
 </div>
@@ -157,9 +162,10 @@ $customers_obj = new customers();
 		</div>
 	</div>
 </div>
+ </section>
 <div class=row>
-	<div class="col-md-4 col-md-offset-4">
-		<div class="form-group">
+	<div class="col-md-8">
+		<div class="form-group rp-form-actions">
 			<?php
 			if (null !== $customers_obj->getCustomers_id()) {
 			?>

@@ -9,20 +9,25 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	$olt_obj->get_data_olt();					
 	
 	?>
-	<form id="contact_form" action="olt.php" method="post">
+	<form id="contact_form" action="olt.php" method="post" class="rp-form">
 	<?php if (null !== $olt_obj->getOlt_id()) {
 		print "<input type=\"hidden\" name=\"olt_id\" value=\"". $olt_obj->getOlt_id() ."\">";
 		print "<input type=\"hidden\" name=\"old_ip\" value=\"". $olt_obj->getOlt_ip_address() ."\">";
 	}
 	?>
+	<section class="rp-form-section" aria-labelledby="olt-identity-heading">
+		<h3 id="olt-identity-heading">Device identity</h3>
 	<div class="row">
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">
 				<label for="name">Name*</label>
-				<input type="text" name="name" class="form-control" placeholder="Name" aria-describedby="sizing-addon1" id="name" <?php if(!empty($olt_obj->getName())) print "value=\"" . $olt_obj->getName() . "\""; ?> >
+				<input type="text" name="name" class="form-control" placeholder="Name" id="name" required <?php if(!empty($olt_obj->getName())) print "value=\"" . $olt_obj->getName() . "\""; ?> >
 			</div>
 		</div>
 	</div>
+	</section>
+	<section class="rp-form-section" aria-labelledby="olt-management-heading">
+		<h3 id="olt-management-heading">Management access</h3>
 	<div class=row>
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">
@@ -45,7 +50,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">
 				<label for="ip_address">IP Address*</label>
-				<input type="text" name="ip_address" class="form-control" placeholder="IP Address" aria-describedby="sizing-addon1" id="ip_address" <?php if(!empty($olt_obj->getOlt_ip_address())) print "value=\"" . $olt_obj->getOlt_ip_address() . "\""; ?> >
+				<input type="text" name="ip_address" class="form-control" placeholder="IP Address" id="ip_address" inputmode="decimal" required <?php if(!empty($olt_obj->getOlt_ip_address())) print "value=\"" . $olt_obj->getOlt_ip_address() . "\""; ?> >
 			</div>
 		</div>
 	</div>	
@@ -53,7 +58,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">
 				<label for="ro">R/O Community*</label>
-				<input type="text" name="ro" class="form-control" placeholder="R/O Community" aria-describedby="sizing-addon1" id="ro" <?php if(!empty($olt_obj->getSnmp_community_ro())) print "value=\"" . $olt_obj->getSnmp_community_ro() . "\""; ?> >
+				<input type="password" name="ro" class="form-control" placeholder="R/O Community" id="ro" autocomplete="new-password" required <?php if(!empty($olt_obj->getSnmp_community_ro())) print "value=\"" . $olt_obj->getSnmp_community_ro() . "\""; ?> >
 			</div>
 		</div>
 	</div>	
@@ -61,10 +66,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">		
 				<label for="rw">R/W Community*</label>
-				<input type="text" name="rw" class="form-control" placeholder="R/W Community" aria-describedby="sizing-addon1" id="rw" <?php if(!empty($olt_obj->getSnmp_community_rw())) print "value=\"" . $olt_obj->getSnmp_community_rw() . "\""; ?> >
+				<input type="password" name="rw" class="form-control" placeholder="R/W Community" id="rw" autocomplete="new-password" required <?php if(!empty($olt_obj->getSnmp_community_rw())) print "value=\"" . $olt_obj->getSnmp_community_rw() . "\""; ?> >
 			</div>
 		</div>
 	</div>	
+	</section>
+	<section class="rp-form-section" aria-labelledby="olt-backup-heading">
+		<h3 id="olt-backup-heading">Backup integration</h3>
 	<div class=row>
 		<div class="col-md-4 col-md-offset-4">
 			<div class="form-group">
@@ -83,9 +91,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			</div>
 		</div>
 	</div>	
+	</section>
 	<div class=row>
-		<div class="col-md-4 col-md-offset-4">
-			<div class="form-group">
+		<div class="col-md-8">
+			<div class="form-group rp-form-actions">
 				<?php
 				if (null !== $olt_obj->getOlt_id()) {
 				?>

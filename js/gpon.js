@@ -10,15 +10,8 @@ $(function() {
         });
 });
 
-$(function() {
-$("#selectall").click(function () {
-var checkAll = $("#selectall").prop('checked');
-    if (checkAll) {
-        $(".case").prop("checked", true);
-    } else {
-        $(".case").prop("checked", false);
-    }
-});
+$(document).on('change', '#selectall', function () {
+	$(".case").prop("checked", $(this).prop('checked'));
 });
 
 function getPage(customer_id, type) {
@@ -457,7 +450,7 @@ function ShowSamePon(olt_id, pon_id, onu_id) {
 }
 $(document).ready(function(){
 	$(document).on('click', '#navbar2 .nav li a', function () {
-		 $('.active').removeClass('active');
+		 $('#navbar2 .nav li.active').removeClass('active');
 		 $(this).parent().addClass('active');
 	});
 });
