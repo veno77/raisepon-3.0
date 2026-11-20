@@ -875,26 +875,22 @@ where CUSTOMERS.ID = '$customer_id'");
 			}
 
 		}
-		print "<div class=\"text-center\"><div class=\"table-responsive col-lg-11\"><table class=\"table text-center \"><tr>";
-	//	print "<td><p onClick=\"graph('". $customer_id . "', 'traffic');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p></td>";
-		$end = "1";
+		print '<div class="rp-graphs-grid">';
 		if ($hgu !== "Yes") {
 			for ($i=1; $i <= $ports; $i++) {
 				$name = ${$i."_url"};
-				print "<td><p onClick=\"graph('". $customer_id . "', '" . $i . "');\"><img src=\"rrd/" . $name . "\"></img></p></td>";
-				$end++;
-				if ($end == "2") {
-					$end = "0";
-					print "</tr><tr>";
-				}
+				$portLabel = 'Ethernet port ' . (int) $i . ' traffic';
+				print '<figure class="rp-graph"><figcaption>' . htmlspecialchars($portLabel, ENT_QUOTES, 'UTF-8') . '</figcaption>';
+				print '<button type="button" class="rp-graph-open" aria-label="Open ' . htmlspecialchars($portLabel, ENT_QUOTES, 'UTF-8') . ' graph" onclick="graph(' . (int) $customer_id . ', ' . (int) $i . ');">';
+				print '<img src="rrd/' . rawurlencode($name) . '" alt="' . htmlspecialchars($portLabel, ENT_QUOTES, 'UTF-8') . ' chart" loading="lazy">';
+				print '</button></figure>';
 			}
 		}
-		print "</tr>";
-//		print "<tr><td><p onClick=\"graph('". $customer_id . "', 'unicast');\"><img src=\"rrd/" . $unicast_url . "\"></img></p></td>";
-//		print "<td><p onClick=\"graph('". $customer_id . "', 'broadcast');\"><img src=\"rrd/" . $broadcast_url . "\"></img></p></td></i//tr>";
-//		print "<tr><td><p onClick=\"graph('". $customer_id . "', 'multicast');\"><img src=\"rrd/" . $multicast_url . "\"></img></p></td>";
-		print "<td><p onClick=\"graph('". $customer_id . "', 'power');\"><img src=\"rrd/" . $rrd_power_url . "\"></img></p></td></tr>";
-		print "</table></div></div>";
+		$powerLabel = 'Optical power';
+		print '<figure class="rp-graph"><figcaption>' . $powerLabel . '</figcaption>';
+		print '<button type="button" class="rp-graph-open" aria-label="Open optical power graph" onclick="graph(' . (int) $customer_id . ', \'power\');">';
+		print '<img src="rrd/' . rawurlencode($rrd_power_url) . '" alt="Optical power chart" loading="lazy">';
+		print '</button></figure></div>';
 	}
 	if ($type == "history"){
 		if ($user_class >= "6") { 

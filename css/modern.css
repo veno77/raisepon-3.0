@@ -836,6 +836,56 @@ input[type="checkbox"]:focus-visible {
     background: #fff;
 }
 
+.rp-detail-content.rp-detail-content-graphs {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.rp-graphs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+    gap: 14px;
+}
+
+.rp-graph {
+    min-width: 0;
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius);
+    background: #fff;
+    box-shadow: var(--rp-shadow);
+}
+
+.rp-graph figcaption {
+    margin: 0 0 8px;
+    color: var(--rp-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.rp-graph-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: #f8fafc;
+    cursor: zoom-in;
+}
+
+.rp-graph-open:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, .35);
+    outline-offset: 3px;
+}
+
+.rp-graph-open img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 auto;
+}
+
 .rp-updated-at {
     color: var(--rp-muted);
     font-size: 12px;
@@ -907,6 +957,10 @@ input[type="checkbox"]:focus-visible {
 
     .rp-metric { min-height: 84px; padding: 12px; }
     .rp-metric-value { font-size: 20px; }
+
+    .rp-graphs-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
 
     .modal-dialog { margin: 10px; }
     .modal-body { max-height: calc(100vh - 160px); }

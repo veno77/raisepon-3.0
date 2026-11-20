@@ -15,6 +15,7 @@ $(document).on('change', '#selectall', function () {
 });
 
 function getPage(customer_id, type) {
+	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
 	$('#output').html('<center><img src="pic/loading.gif" /></center>');
 	jQuery.ajax({
 		url: "onu_info.php",
@@ -28,6 +29,7 @@ function getPage(customer_id, type) {
 }
 
 function getOltPage(olt_id, type) {
+	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
 	$('#output').html('<center><img src="pic/loading.gif" /></center>');
 	jQuery.ajax({
 		url: "olt_info.php",
@@ -42,6 +44,7 @@ function getOltPage(olt_id, type) {
 
 function getPageRF(customer_id, type) {
 	var selected = $('#rf_menu option:selected');
+	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
 	$('#output').html('<center><img src="pic/loading.gif" /></center>');
 	jQuery.ajax({
 		url: "onu_info.php",
