@@ -900,7 +900,9 @@ th[aria-sort="descending"] .rp-sort-button::after {
 
 .rp-graph-open {
     display: block;
-    width: 100%;
+    width: auto;
+    max-width: 100%;
+    margin: 0 auto;
     padding: 0;
     border: 0;
     background: #f8fafc;
@@ -914,14 +916,16 @@ th[aria-sort="descending"] .rp-sort-button::after {
 
 .rp-graph-open img {
     display: block;
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     height: auto;
     margin: 0 auto;
 }
 
 .rp-graph > img {
     display: block;
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     height: auto;
     margin: 0 auto;
 }
