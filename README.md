@@ -1,0 +1,211 @@
+# Raisepon 3.0
+
+Self-hosted PHP/MySQL subscriber management for supported RAISECOM GPON/GEPON OLTs and ONUs.
+
+The web interface uses PHP-rendered pages, Bootstrap, and jQuery. The JSON API uses PHP-JWT.
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install on Debian](#install-on-debian)
+- [Configure Apache](#configure-apache)
+- [Configure scheduled jobs](#configure-scheduled-jobs)
+- [Upgrade an existing database](#upgrade-an-existing-database)
+- [First login](#first-login)
+- [Usage](#usage)
+- [License](#license)
+
+## Requirements
+
+| Component | Minimum |
+| --- | --- |
+| Debian | 12 |
+| Apache | 2.4 |
+| PHP | 8.0 with PDO MySQL, SNMP, and RRD extensions |
+| MySQL | 5.7 |
+| MariaDB | 10.3 |
+| Network polling | Net-SNMP tools and PHP SNMP extension |
+| Graphing | RRDTool and PHP RRD extension |
+
+The versioned Debian packages below provide these requirements.
+
+## Install on Debian
+
+Install Apache, MariaDB, PHP, the required extensions, and polling tools:
+
+```sh
+sudo apt update
+sudo apt install apache2 mariadb-server git \
+  php libapache2-mod-php php-cli php-mysql php-snmp php-rrd \
+  snmp rrdtool
+```
+
+Check that PHP and its extensions are available:
+
+```sh
+php -v
+php -m | grep -Ei 'pdo_mysql|snmp|rrd'
+apache2 -v
+mariadb --version
+snmpget --version
+rrdtool --version
+```
+
+Place the release in `/var/www/html/raisepon-3.0` or replace that path in the examples below. Create the RRD directory and grant the Apache user write access:
+
+```sh
+sudo mkdir -p /var/www/html/raisepon-3.0/rrd
+sudo chown www-data:www-data /var/www/html/raisepon-3.0/rrd
+```
+
+Create the database and a dedicated database user. Replace the example password locally; do not commit it or share it in chat:
+
+```sql
+CREATE DATABASE raisepon CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'raisepon'@'localhost' IDENTIFIED BY 'REPLACE_WITH_A_UNIQUE_PASSWORD';
+GRANT ALL PRIVILEGES ON raisepon.* TO 'raisepon'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+Run those statements in the MariaDB prompt, then import the schema and seed data:
+
+```sh
+mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/raisepon.sql
+```
+
+## Configure Apache
+
+The application reads configuration from environment variables. Required variables:
+
+- `RASEPON_DB_USER`
+- `RASEPON_DB_PASSWORD`
+- `RASEPON_JWT_SECRET` (at least 32 characters)
+
+Optional variables and defaults:
+
+| Variable | Default |
+| --- | --- |
+| `RASEPON_DB_HOST` | `localhost` |
+| `RASEPON_DB_NAME` | `raisepon` |
+| `RASEPON_JWT_ISSUER` | `Raisepon` |
+| `RASEPON_JWT_AUDIENCE` | `Raisepon` |
+
+Generate a JWT secret locally:
+
+```sh
+php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+```
+
+Create `/etc/apache2/conf-available/raisepon-env.conf` with deployment-specific values:
+
+```apache
+SetEnv RASEPON_DB_HOST localhost
+SetEnv RASEPON_DB_NAME raisepon
+SetEnv RASEPON_DB_USER raisepon
+SetEnv RASEPON_DB_PASSWORD REPLACE_WITH_YOUR_DATABASE_PASSWORD
+SetEnv RASEPON_JWT_SECRET REPLACE_WITH_YOUR_RANDOM_SECRET
+```
+
+Enable the Apache configuration:
+
+```sh
+sudo a2enconf raisepon-env
+sudo systemctl reload apache2
+```
+
+Keep configuration containing real secrets outside the repository and web root.
+
+## Configure scheduled jobs
+
+Cron does not inherit Apache's `SetEnv` values. Create `/etc/cron.d/raisepon` and put the same environment variables at the top. Cron files use `NAME=value` lines without `export`; each job line includes the run-as user (`www-data`).
+
+Create the log directory:
+
+```sh
+sudo install -d -o www-data -g www-data -m 0750 /var/log/raisepon
+```
+
+Example `/etc/cron.d/raisepon`:
+
+```cron
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+RASEPON_DB_HOST=localhost
+RASEPON_DB_NAME=raisepon
+RASEPON_DB_USER=raisepon
+RASEPON_DB_PASSWORD=REPLACE_WITH_YOUR_DATABASE_PASSWORD
+RASEPON_JWT_SECRET=REPLACE_WITH_YOUR_RANDOM_SECRET
+
+*/15 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_rrd.php >> /var/log/raisepon/update_rrd.log 2>&1
+0 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_data.php >> /var/log/raisepon/update_data.log 2>&1
+* * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_auto.php >> /var/log/raisepon/update_auto.log 2>&1
+0 2 * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_backup.php >> /var/log/raisepon/update_backup.log 2>&1
+```
+
+Protect the cron file:
+
+```sh
+sudo chown root:root /etc/cron.d/raisepon
+sudo chmod 600 /etc/cron.d/raisepon
+```
+
+Cron reloads `/etc/cron.d` automatically. Check job output in `/var/log/raisepon/` and scheduler messages with `sudo journalctl -u cron`. `update_rrd.php` refreshes OLT/ONU status and optical-power caches; status remains unknown until its first successful poll.
+
+To receive OLT logs with rsyslog, create `/etc/rsyslog.d/raisepon.conf`:
+
+```text
+local7.*    /var/log/raisepon.log
+```
+
+Then restart rsyslog:
+
+```sh
+sudo systemctl restart rsyslog
+```
+
+## Upgrade an existing database
+
+Run the migrations before enabling the updated code:
+
+```sh
+mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/migrations/2026_password_hash_column.sql
+mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/migrations/2026_status_cache_tables.sql
+```
+
+## First login
+
+The SQL seed contains legacy example accounts. Before exposing the service, set a unique administrator password and remove or disable accounts you do not use.
+
+## Usage
+
+1. Add at least one OLT and one PON port before adding customers.
+2. Create matching line and service profiles on the OLTs before provisioning.
+3. Use the ONU workbench to view ONU details and device history.
+4. AUTO-registered ONUs appear as unassigned until the scheduled registration job processes them.
+5. Configure xPON backups and email recipients to back up OLT startup configurations and the database.
+
+## License
+
+The software is provided under the MIT License.
+
+The MIT License (MIT)
+
+Copyright (c) 2017 Ventsislav Velkov a.k.a. Veno
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
