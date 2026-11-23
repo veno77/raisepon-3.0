@@ -13,6 +13,7 @@ The web interface uses PHP-rendered pages, Bootstrap, and jQuery. The JSON API u
 - [Configure Apache](#configure-apache)
 - [Configure scheduled jobs](#configure-scheduled-jobs)
 - [Upgrade an existing database](#upgrade-an-existing-database)
+- [Uninstall](#uninstall)
 - [First login](#first-login)
 - [Usage](#usage)
 - [License](#license)
@@ -32,6 +33,22 @@ The web interface uses PHP-rendered pages, Bootstrap, and jQuery. The JSON API u
 The versioned Debian packages below provide these requirements.
 
 ## Install on Debian
+
+For a fresh local installation on Debian 12 or later, run from a complete release:
+
+```sh
+sudo bash install.sh
+```
+
+The installer refuses existing `raisepon` databases, database users and deployment
+configuration. It generates database and JWT secrets, prompts for a new admin
+password, removes the seeded visitor account and example deployment data, and
+asks before enabling AUTO provisioning or optional rsyslog configuration. It installs to
+`/var/www/html/raisepon-3.0`. Review existing Raisepon scheduled jobs before
+installing; concurrent jobs can conflict. For an existing database, follow
+[Upgrade an existing database](#upgrade-an-existing-database) instead.
+
+Alternatively, install manually:
 
 Install Apache, MariaDB, PHP, the required extensions, and polling tools:
 
@@ -192,9 +209,70 @@ order. Use `-p` to prompt for the password; do not pass `--force`. If a migratio
 fails, the runner stops, but earlier schema changes may already be applied.
 Resolve the error before rerunning it.
 
+## Uninstall
+
+To disable the installer-managed configuration and jobs on Debian:
+
+```sh
+sudo bash /var/www/html/raisepon-3.0/uninstall-script/uninstall.sh
+```
+
+The script preserves the database, database user, application files, RRDs and
+logs. It retains Apache configuration and saves the cron configuration under
+`/etc/raisepon-uninstall-backup/` with restricted access. Optional rsyslog
+configuration and shared system package removal require separate confirmation.
+Review the package simulation carefully. Other cron entries are not removed,
+and application files may remain accessible through the web server.
+
+### Optional: remove the database
+
+**This permanently deletes the database and all its data.** Raisepon 2.0 and
+3.0 may share it; do not remove it or its user if another installation needs
+them. The uninstaller above does not perform these steps.
+
+1. Stop all Raisepon polling, provisioning and backup jobs, including jobs from
+   other installations, and prevent application writes. Ensure MariaDB is
+   running and confirm that `raisepon` on the local server is the intended
+   database. Adjust the commands below if your deployment uses different names
+   or a different server.
+2. Make a backup and verify that it can be restored before proceeding:
+
+   ```sh
+   sudo sh -c 'umask 077; set -C; mariadb-dump --single-transaction --routines --events --triggers --databases raisepon > /root/raisepon-backup.sql'
+   ```
+
+   The command refuses to overwrite an existing backup. If it fails, do not
+   proceed; inspect the error and use a new backup path. Store the verified
+   backup securely outside the server. The dump does not back up database users
+   or their grants.
+3. Connect to the local MariaDB server:
+
+   ```sh
+   sudo mariadb
+   ```
+
+   After confirming the database name, delete it:
+
+   ```sql
+   DROP DATABASE `raisepon`;
+   ```
+
+4. Only if no other application needs the installer-created account, remove it
+   separately in the MariaDB prompt:
+
+   ```sql
+   DROP USER 'raisepon'@'localhost';
+   ```
+
+   This removes only that exact user and host. Exit with `exit;`. Application
+   files, RRDs, logs and saved configuration secrets remain on disk.
+
 ## First login
 
-On a fresh import of `raisepon.sql`, sign in with the seeded administrator account:
+After running the installer, sign in as `admin` using the password entered during
+installation. The installer removes the seeded visitor account.
+
+On a manual fresh import of `raisepon.sql`, sign in with the seeded administrator account:
 
 - Username: `admin`
 - Initial password: `admin123`
@@ -220,6 +298,11 @@ or disable any other seeded or unused accounts before exposing the service.
 3. Use the ONU workbench to view ONU details and device history.
 4. AUTO-registered ONUs appear as unassigned until the scheduled registration job processes them.
 5. Configure xPON backups and email recipients to back up OLT startup configurations and the database.
+
+On an ONU details page, **Check live status** queries the OLT immediately and
+displays the result and check time separately from the cached status and last
+poll. An unreachable OLT or an invalid SNMP response shows Unknown. The live
+check does not update the polling cache.
 
 ## License
 

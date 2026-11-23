@@ -63,7 +63,14 @@ $polledAt = isset($onu['STATUS_POLLED_AT']) ? $onu['STATUS_POLLED_AT'] : null;
             <h1><?php echo raisepon_escape($onu['NAME']); ?></h1>
             <p class="rp-page-subtitle"><?php echo raisepon_escape($onu['OLT_NAME']); ?> / <?php echo raisepon_escape($onu['SLOT_ID'] . '/' . $onu['PORT_ID'] . '/' . $onu['PON_ONU_ID']); ?> / <?php echo raisepon_escape($onu['SN']); ?></p>
         </div>
-        <span class="rp-badge rp-badge-<?php echo raisepon_escape($statusClass); ?>"><?php echo $statusLabel; ?></span>
+        <div class="rp-page-actions">
+            <span class="rp-badge rp-badge-<?php echo raisepon_escape($statusClass); ?>">Cached: <?php echo $statusLabel; ?></span>
+            <button type="button" class="btn btn-default" id="check-live-status" data-customer-id="<?php echo raisepon_escape($customer_id); ?>">Check live status</button>
+            <div role="status" aria-live="polite">
+                <span id="live-status" class="rp-badge rp-badge-unknown">Live: Not checked</span>
+                <span id="live-status-detail" class="rp-updated-at"></span>
+            </div>
+        </div>
     </header>
     <section class="rp-metric-grid" aria-label="ONU summary">
         <div class="rp-metric"><span class="rp-metric-label">Receive power</span><strong class="rp-metric-value <?php echo $powerClass; ?>"><?php echo $power !== null ? raisepon_escape(number_format($power, 2) . ' dBm') : 'Unavailable'; ?></strong></div>
@@ -81,5 +88,6 @@ $polledAt = isset($onu['STATUS_POLLED_AT']) ? $onu['STATUS_POLLED_AT'] : null;
     </nav>
     <div id="output" class="rp-detail-content" aria-live="polite"></div>
 </main>
+<script src="./js/onu_live_status.js"></script>
 </body>
 </html>
