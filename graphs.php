@@ -1,16 +1,21 @@
 <?php
 
-include_once("header.php");
 include_once("common.php");
 include_once("dbconnect.php");
-include_once("navigation.php"); 
+include_once("classes/pon_class.php");
 
 $OLT_ID = $PON_ID = $pon_port = $traffic = $power = '';
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	
-		$OLT_ID = $_POST["olt_port"];
-		$PON_ID = $_POST["pon_port"];
-		$graph = $_POST["graph"];
+		$OLT_ID = isset($_POST["olt_port"]) ? $_POST["olt_port"] : '';
+		$PON_ID = isset($_POST["pon_port"]) ? $_POST["pon_port"] : '';
+		$graph = isset($_POST["graph"]) ? $_POST["graph"] : '';
+		if (!is_string($OLT_ID) || !ctype_digit($OLT_ID) || (int) $OLT_ID < 1
+			|| !is_string($PON_ID) || !ctype_digit($PON_ID) || (int) $PON_ID < 1
+			|| !in_array($graph, array('traffic', 'unicast', 'broadcast', 'multicast', 'power'), true)) {
+			echo "Select an OLT, PON port and graph type.";
+			exit;
+		}
 	
 
 	if ($OLT_ID) {
@@ -29,7 +34,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 	if ($PON_ID) {
 		try {
-			$rst = $db->query("SELECT * from PON WHERE ID=" . $PON_ID);
+			$rst = $db->query("SELECT * from PON WHERE ID=" . $PON_ID . " AND OLT=" . $OLT_ID);
 		} catch (PDOException $e) {
 			echo "Connection Failed:" . $e->getMessage() . "\n";
 			exit;
@@ -40,10 +45,15 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			$SLOT_ID = $row['SLOT_ID'];
 			$PORT_ID = $row['PORT_ID'];
 		}
-
+		if (!isset($PON_NAME) || !isset($OLT_NAME)) {
+			echo "The selected PON port was not found on the selected OLT.";
+			exit;
+		}
 	}
 
 }else{
+	include_once("header.php");
+	include_once("navigation.php");
 	print "<form id=\"graphs\">";
 	?>
 	<div class="container">
@@ -92,22 +102,22 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		<div class="row">
 			<div class="text-center">
 				<div class="form-group">
-					<button id="load" type="button" class="btn btn-info" onClick="LoadGraphs();">LOAD</button>
+					<button id="load-graphs" type="button" class="btn btn-info" onClick="LoadGraphs();">LOAD</button>
 				</div>
 			</div>
 		</div>		
 	</div>
+	</form>
 	<div class="container">
 		<div class="text-center">
 	<?php
-	print "</form>";
+	print "<div id=\"output\">";
 }
-print "<div id=\"output\">";
 if ($PON_ID) {
 	$where = "PON.ID='" . $PON_ID ."' and OLT.ID='" . $OLT_ID . "'";
 
 	try {
-		$result = $db->query("SELECT CUSTOMERS.ID as ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, SN, OLT.NAME as OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT_MODEL.TYPE, PON.NAME as PON_NAME, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON_ONU_ID from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID WHERE " . $where ." order by PON_ONU_ID");
+		$result = $db->query("SELECT CUSTOMERS.ID as ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, SN, OLT.NAME as OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT_MODEL.TYPE, PON.NAME as PON_NAME, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, CARDS_MODEL.PON_TYPE, PON_ONU_ID from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID WHERE " . $where ." order by PON_ONU_ID");
 	} catch (PDOException $e) {
 		echo "Connection Failed:" . $e->getMessage() . "\n";
 		exit;
@@ -117,10 +127,12 @@ if ($PON_ID) {
 	$i= 0;
 	print "<div class=\"row justify-content-md-center\"><div class=\"table-responsive \"><table class=\"table text-center \"><tr>";
 	$end = "0";
+	$pon_obj = new pon();
 	while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$i++;	
-		$big_onu_id = type2id($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID']);	
-		$pon_snmp_id = type2ponid($row['SLOT_ID'],$row['PORT_ID']);	
+		$pon_snmp_id = $row['PON_TYPE'] == 'XGSPON'
+			? $pon_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID'])
+			: $pon_obj->type2ponid($row['SLOT_ID'], $row['PORT_ID']);
 		$olt_ip_address = $row["IP_ADDRESS"];
 		$sn = $row["SN"];
 		
@@ -174,19 +186,27 @@ if ($PON_ID) {
 			$pon_traffic = dirname(__FILE__) . "/rrd/" . $olt_ip_address . "_" . $pon_snmp_id . "_traffic.gif";
 
 			$ret = rrd_graph($rrd_traffic, $opts);
-			if($i == '1')
+			$onu_error = is_array($ret) ? null : rrd_error();
+			if($i == '1') {
 				$ret = rrd_graph($pon_traffic, $opts_pon);
-			if( !is_array($ret) )
-  			{
-				$err = rrd_error();
-				echo "rrd_graph() ERROR: $err\n";
+				$pon_error = is_array($ret) ? null : rrd_error();
 			}
 			if($i == '1') {
-				print "<td colspan=\"2\">PON:" . $row['SLOT_ID'] . "/" . $row['PORT_ID'] . "</p>" ;
-				print "<p><p onClick=\"graph_pon('". $PON_ID . "', 'traffic');\"><img src=\"rrd/" . $pon_traffic_url . "\"></img></p></td></tr><tr>";
+				print "<td colspan=\"2\">PON:" . $row['SLOT_ID'] . "/" . $row['PORT_ID'];
+				if ($pon_error !== null) {
+					print "<p>PON graph error: " . raisepon_escape($pon_error) . "</p>";
+				} else {
+					print "<p onClick=\"graph_pon('". $PON_ID . "', 'traffic');\"><img src=\"rrd/" . $pon_traffic_url . "\"></img></p>";
+				}
+				print "</td></tr><tr>";
 			}
 			print "<td><p> ONU:" . $row['PON_ONU_ID'] . "</p>" ;
-			print "<p onClick=\"graph_onu('". $row['ID'] . "', 'traffic');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p></td>";
+			if ($onu_error !== null) {
+				print "<p>ONU graph error: " . raisepon_escape($onu_error) . "</p>";
+			} else {
+				print "<p onClick=\"graph_onu('". $row['ID'] . "', 'traffic');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p>";
+			}
+			print "</td>";
 		}
 		
 		
@@ -223,19 +243,27 @@ if ($PON_ID) {
 			$pon_traffic_url = $olt_ip_address . "_" . $pon_snmp_id . "_" . $graph . ".gif";
 			$pon_traffic = dirname(__FILE__) . "/rrd/" . $olt_ip_address . "_" . $pon_snmp_id . "_" . $graph . ".gif";
 			$ret = rrd_graph($rrd_traffic, $opts);
-			if($i == '1')
-					$ret = rrd_graph($pon_traffic, $opts_pon);
-			if( !is_array($ret) )
-			{
-					$err = rrd_error();
-					echo "rrd_graph() ERROR: $err\n";
+			$onu_error = is_array($ret) ? null : rrd_error();
+			if($i == '1') {
+				$ret = rrd_graph($pon_traffic, $opts_pon);
+				$pon_error = is_array($ret) ? null : rrd_error();
 			}
 			if($i == '1') {
-					print "<td colspan=\"2\">PON:" . $row['SLOT_ID'] . "/" . $row['PORT_ID'] ;
-					print "<p onClick=\"graph_pon('". $PON_ID . "', '" . $graph . "');\"><img src=\"rrd/" . $pon_traffic_url . "\"></img></p></td></tr><tr>";
+				print "<td colspan=\"2\">PON:" . $row['SLOT_ID'] . "/" . $row['PORT_ID'];
+				if ($pon_error !== null) {
+					print "<p>PON graph error: " . raisepon_escape($pon_error) . "</p>";
+				} else {
+					print "<p onClick=\"graph_pon('". $PON_ID . "', '" . $graph . "');\"><img src=\"rrd/" . $pon_traffic_url . "\"></img></p>";
+				}
+				print "</td></tr><tr>";
 			}
 			print "<td>ONU:" . $row['PON_ONU_ID'];
-			print "<p onClick=\"graph_onu('". $row['ID'] . "', '" . $graph . "');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p></td>";
+			if ($onu_error !== null) {
+				print "<p>ONU graph error: " . raisepon_escape($onu_error) . "</p>";
+			} else {
+				print "<p onClick=\"graph_onu('". $row['ID'] . "', '" . $graph . "');\"><img src=\"rrd/" . $rrd_traffic_url . "\"></img></p>";
+			}
+			print "</td>";
 		}
 
 
@@ -243,12 +271,9 @@ if ($PON_ID) {
 			$rrd_power = dirname(__FILE__) . "/rrd/" . $sn . "_power.rrd";
 			$opts = array( "--start", "-1d", "--vertical-label=dBm", "--title=Daily Power",
 			 "DEF:inoctets=$rrd_power:input:AVERAGE",
-			 "DEF:outoctets=$rrd_power:output:AVERAGE",
 			 "DEF:rx_olt=$rrd_power:rxolt:AVERAGE",
 			 "LINE2:rx_olt#D6213B:RX@OLT",
 			 "GPRINT:rx_olt:LAST:Last\: %6.2lf dBm\\r",
-			 "LINE2:outoctets#C6913B:TX@ONU",
-			 "GPRINT:outoctets:LAST:Last\: %6.2lf dBm\\r",
 			 "LINE2:inoctets#7FB37C:RX@ONU",
 			 "GPRINT:inoctets:LAST:Last\: %6.2lf dBm\\r",
                		);
@@ -256,13 +281,13 @@ if ($PON_ID) {
 			$rrd_power = dirname(__FILE__) . "/rrd/" . $sn . "_power.gif";
 			$ret = rrd_graph($rrd_power, $opts);
 
-			if( !is_array($ret) )
-			{
-				$err = rrd_error();
-				echo "rrd_graph() ERROR: $err\n";
-  			}
 			print "<td>ONU:" . $row['PON_ONU_ID'];
-			print "<p onClick=\"graph_onu('". $row['ID'] . "', 'power');\"><img src=\"rrd/" . $rrd_power_url . "\"></img></p></td>";
+			if (!is_array($ret)) {
+				print "<p>ONU power graph error: " . raisepon_escape(rrd_error()) . "</p>";
+			} else {
+				print "<p onClick=\"graph_onu('". $row['ID'] . "', 'power');\"><img src=\"rrd/" . $rrd_power_url . "\"></img></p>";
+			}
+			print "</td>";
 		}
 		
 		$end++;
@@ -271,7 +296,12 @@ if ($PON_ID) {
 			print "</tr><tr>";
 		}
 	}
-	print "</tr></table></div></div></div></div></div>";
+	print "</tr></table></div></div>";
+	if ($i == 0) {
+		echo "No customers are assigned to this PON port.";
+	}
+} else {
+	print "</div></div></div>";
 }
 ?>
 
