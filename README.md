@@ -308,6 +308,9 @@ displays the result and check time separately from the cached status and last
 poll. An unreachable OLT or an invalid SNMP response shows Unknown. The live
 check does not update the polling cache.
 
+The workbench translates known cached offline-reason codes according to the
+ONU's PON type. Unrecognized codes or text remain visible as received.
+
 ## License
 
 The software is provided under the MIT License.

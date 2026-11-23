@@ -42,6 +42,29 @@ foreach ($rows as $customerRow) {
 $title = $workbenchSubmit === 'LOAD'
     ? trim($OLT_NAME . ' / ' . $PON_NAME . ' (' . $SLOT_ID . '/' . $PORT_ID . ')', ' /()')
     : ($workbenchSubmit === 'UNASSIGNED' ? 'Unassigned devices' : 'Search results');
+$gponOfflineReasons = array(
+    '1' => 'Unknown (1)',
+    '3' => 'Host request (3)',
+    '6' => 'Dying gasp received (6)',
+    '7' => 'Emergency stop (7)',
+    '10' => 'Ranging flag (10)',
+    '11' => 'Duplicate ONU ID (11)',
+    '12' => 'Backbone fiber cut (12)',
+    '13' => 'Branch fiber cut (13)',
+);
+$offlineReasons = array(
+    'GPON' => $gponOfflineReasons,
+    'XGSPON' => $gponOfflineReasons,
+    'EPON' => array(
+        '1' => 'Unknown (1)',
+        '2' => 'Dying gasp (2)',
+        '3' => 'Backbone fiber cut (3)',
+        '4' => 'Branch fiber cut (4)',
+        '5' => 'OAM disconnect (5)',
+        '6' => 'Duplicate registration (6)',
+        '7' => 'OLT deregistration (7)',
+    ),
+);
 ?>
 <?php if (!$isPartialRequest) { ?><div id="output"><?php } ?>
 <main class="rp-shell-content rp-results">
@@ -89,6 +112,9 @@ $title = $workbenchSubmit === 'LOAD'
                     $locationText = $customerRow['OLT_NAME'] . '/' . $customerRow['SLOT_ID'] . '/' . $customerRow['PORT_ID'] . '/' . $customerRow['PON_ONU_ID'];
                     $statusSortValue = array('1' => 1, '2' => 2, '3' => 3);
                     $statusSortValue = isset($statusSortValue[$statusCode]) ? $statusSortValue[$statusCode] : 9;
+                    $reason = isset($customerRow['CACHED_OFFLINE_REASON']) ? (string) $customerRow['CACHED_OFFLINE_REASON'] : '';
+                    $ponType = isset($customerRow['PON_TYPE']) ? $customerRow['PON_TYPE'] : '';
+                    $reasonText = isset($offlineReasons[$ponType][$reason]) ? $offlineReasons[$ponType][$reason] : $reason;
                 ?>
                 <tr>
                     <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><td data-label="Select"><input type="checkbox" class="case" name="check_list[]" value="<?php echo e($customerRow['ID']); ?>" aria-label="Select <?php echo e($customerRow['NAME']); ?>"></td><?php } ?>
@@ -100,7 +126,7 @@ $title = $workbenchSubmit === 'LOAD'
                     <td data-label="Rx power" data-sort-key="power" data-sort-value="<?php echo is_numeric($powerValue) ? e($powerValue) : ''; ?>"><span class="<?php echo $powerClass; ?>"><?php echo e($powerText); ?></span></td>
                     <td data-label="Distance" data-sort-key="distance" data-sort-value="<?php echo is_numeric($customerRow['DIST']) ? e($customerRow['DIST']) : ''; ?>"><?php echo e($distanceText); ?></td>
                     <td data-label="Status" data-sort-key="status" data-sort-value="<?php echo $statusSortValue; ?>"><span class="rp-badge rp-badge-<?php echo $status[1]; ?>"><?php echo $status[0]; ?></span></td>
-                    <td data-label="Offline reason" data-sort-key="reason" data-sort-value="<?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?>"><?php echo e($customerRow['CACHED_OFFLINE_REASON']); ?></td>
+                    <td data-label="Offline reason" data-sort-key="reason" data-sort-value="<?php echo e($reasonText); ?>"><?php echo e($reasonText); ?></td>
                     <td data-label="Last poll" class="rp-updated-at" data-sort-key="polled" data-sort-value="<?php echo e($polledAt); ?>">
                         <?php echo e($polledAt ?: 'Not polled'); ?>
                         <?php if ($isStale) { ?><span class="rp-badge rp-badge-warning">Stale</span><?php } ?>
