@@ -513,10 +513,16 @@ body {
 
 .rp-toolbar-utility {
     display: flex;
+    align-items: flex-start;
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 8px;
     padding: 0 0 14px;
+}
+
+.rp-toolbar-utility > form {
+    display: flex;
+    margin: 0;
 }
 
 .rp-content-section {
