@@ -146,6 +146,31 @@ class index {
 		$rows = $result->fetchAll();
 		return $rows;		
 	}
+
+	function getInventorySnapshots(array $oltIds) {
+		if (!$oltIds) {
+			return array();
+		}
+		$placeholders = implode(',', array_fill(0, count($oltIds), '?'));
+		try {
+			$stmt = $this->execute(
+				'SELECT OLT_ID, SNAPSHOT, SCANNED_AT, LAST_ERROR FROM OLT_ONU_INVENTORY WHERE OLT_ID IN (' . $placeholders . ')',
+				array_values($oltIds)
+			);
+			$snapshots = array();
+			foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+				$row['snapshot'] = inventory_decode_snapshot($row['SNAPSHOT']);
+				$snapshots[$row['OLT_ID']] = $row;
+			}
+			return $snapshots;
+		} catch (PDOException $e) {
+			error_log('Unable to load ONU inventory: ' . $e->getMessage());
+			return null;
+		} catch (RuntimeException $e) {
+			error_log('Unable to load ONU inventory: ' . $e->getMessage());
+			return null;
+		}
+	}
 	
 	function update_dist($id, $distance){
 		try {
@@ -212,7 +237,7 @@ class index {
 				' SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, CUSTOMERS.EGN,
 						SN, SERVICES.NAME AS SERVICE_NAME, OLT.ID AS OLT_ID,
 						OLT.NAME AS OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS,
-						OLT.RO AS RO, OLT_MODEL.TYPE AS TYPE, PON.ID AS PON_ID,
+						OLT.RO AS RO, OLT_MODEL.TYPE AS TYPE, PON.ID AS PON_ID, PON.OLT AS PON_OLT_ID,
 						PON.NAME AS PON_NAME, PON.PORT_ID, PON.SLOT_ID,
 						PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE, PON_ONU_ID, DIST,
 						ONU_STATUS_CACHE.STATUS AS CACHED_STATUS,

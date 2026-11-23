@@ -311,6 +311,19 @@ check does not update the polling cache.
 The workbench translates known cached offline-reason codes according to the
 ONU's PON type. Unrecognized codes or text remain visible as received.
 
+The workbench's SYNC column compares the database serial/MAC with the OLT's
+value at the configured location. Open **OLT ONU inventory** from the workbench,
+select an OLT and use **Scan OLT** to refresh the shared inventory. The report
+lists OLT entries missing from the database, location conflicts, serial
+mismatches and duplicates. It compares the saved scan with current customer
+records, including unassigned customers. Scans are read-only and cover the PON
+types configured on the selected OLT, not unconfigured PON types. SYNC is
+Unknown until a relevant successful scan. A failed scan retains the previous
+snapshot and marks it stale; scans older than 24 hours are also marked stale.
+An empty SNMP walk is treated as inconclusive rather than proof of an empty OLT.
+The existing scheduled `update_data.php` job can still import or change
+customers independently and may do so before a discrepancy is reviewed.
+
 ## License
 
 The software is provided under the MIT License.

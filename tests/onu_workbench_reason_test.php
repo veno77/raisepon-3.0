@@ -6,6 +6,7 @@ class WorkbenchReasonFixture {
     public function build_table() { return $GLOBALS['rows']; }
     public function getOlt_id() { return 1; }
     public function getPon_id() { return 1; }
+    public function getInventorySnapshots(array $ids) { return array(); }
 }
 
 function e($value) {

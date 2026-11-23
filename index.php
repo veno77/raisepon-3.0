@@ -126,6 +126,7 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
             <input type="hidden" name="SUBMIT" value="UNASSIGNED">
             <button class="btn btn-default" type="button" onclick="UnassignedIndex();">Unassigned devices</button>
         </form>
+        <a class="btn btn-default" href="onu_inventory.php">OLT ONU inventory</a>
     </section>
 </main>
 <section id="output" class="rp-results" aria-live="polite"></section>

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/classes/onu_inventory.php';
 $workbenchSubmit = $index_obj->getSubmit();
 if ($workbenchSubmit === 'CONFIRM_DELETE') {
     if ((int) $user_class < 9 || !csrf_is_valid(isset($_POST['csrf_token']) ? $_POST['csrf_token'] : null)) {
@@ -38,6 +39,13 @@ foreach ($rows as $customerRow) {
     }
     $visibleRows[] = $customerRow;
 }
+$oltIds = array();
+foreach ($visibleRows as $customerRow) {
+    if (!empty($customerRow['OLT_ID'])) {
+        $oltIds[$customerRow['OLT_ID']] = $customerRow['OLT_ID'];
+    }
+}
+$inventorySnapshots = $index_obj->getInventorySnapshots(array_values($oltIds));
 
 $title = $workbenchSubmit === 'LOAD'
     ? trim($OLT_NAME . ' / ' . $PON_NAME . ' (' . $SLOT_ID . '/' . $PORT_ID . ')', ' /()')
@@ -79,6 +87,7 @@ $offlineReasons = array(
         </div>
         <?php } ?>
     </header>
+    <?php if ($inventorySnapshots === null) { ?><div class="alert alert-warning">Unable to load ONU inventory. Check the database migrations and server logs.</div><?php } ?>
 
     <div class="rp-table-wrap">
         <table class="table table-hover rp-onu-table">
@@ -94,6 +103,7 @@ $offlineReasons = array(
                     <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="distance">Distance</button></th>
                     <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="status">Status</button></th>
                     <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="reason">Offline reason</button></th>
+                    <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="sync">SYNC</button></th>
                     <th scope="col" aria-sort="none"><button type="button" class="rp-sort-button" data-sort-key="polled">Last poll</button></th>
                     <th scope="col">Actions</th>
                 </tr>
@@ -115,6 +125,9 @@ $offlineReasons = array(
                     $reason = isset($customerRow['CACHED_OFFLINE_REASON']) ? (string) $customerRow['CACHED_OFFLINE_REASON'] : '';
                     $ponType = isset($customerRow['PON_TYPE']) ? $customerRow['PON_TYPE'] : '';
                     $reasonText = isset($offlineReasons[$ponType][$reason]) ? $offlineReasons[$ponType][$reason] : $reason;
+                    $inventory = isset($customerRow['OLT_ID'], $inventorySnapshots[$customerRow['OLT_ID']]) ? $inventorySnapshots[$customerRow['OLT_ID']] : null;
+                    list($syncText, $syncDetail) = inventory_sync_result($customerRow, $inventory);
+                    $syncClass = $syncText === 'OK' ? 'online' : (in_array($syncText, array('Mismatch', 'Missing on OLT'), true) ? 'offline' : 'unknown');
                 ?>
                 <tr>
                     <?php if ((int) $user_class >= 9 && $workbenchSubmit === 'LOAD') { ?><td data-label="Select"><input type="checkbox" class="case" name="check_list[]" value="<?php echo e($customerRow['ID']); ?>" aria-label="Select <?php echo e($customerRow['NAME']); ?>"></td><?php } ?>
@@ -127,6 +140,7 @@ $offlineReasons = array(
                     <td data-label="Distance" data-sort-key="distance" data-sort-value="<?php echo is_numeric($customerRow['DIST']) ? e($customerRow['DIST']) : ''; ?>"><?php echo e($distanceText); ?></td>
                     <td data-label="Status" data-sort-key="status" data-sort-value="<?php echo $statusSortValue; ?>"><span class="rp-badge rp-badge-<?php echo $status[1]; ?>"><?php echo $status[0]; ?></span></td>
                     <td data-label="Offline reason" data-sort-key="reason" data-sort-value="<?php echo e($reasonText); ?>"><?php echo e($reasonText); ?></td>
+                    <td data-label="SYNC" data-sort-key="sync" data-sort-value="<?php echo e($syncText); ?>"><span class="rp-badge rp-badge-<?php echo $syncClass; ?>"><?php echo e($syncText); ?></span><?php if ($syncDetail !== '') { ?><br><small><?php echo e($syncDetail); ?></small><?php } ?></td>
                     <td data-label="Last poll" class="rp-updated-at" data-sort-key="polled" data-sort-value="<?php echo e($polledAt); ?>">
                         <?php echo e($polledAt ?: 'Not polled'); ?>
                         <?php if ($isStale) { ?><span class="rp-badge rp-badge-warning">Stale</span><?php } ?>
@@ -143,7 +157,7 @@ $offlineReasons = array(
                     </div></td>
                 </tr>
                 <?php } ?>
-                <?php if (empty($visibleRows)) { ?><tr><td colspan="12" class="text-muted">No devices match these filters.</td></tr><?php } ?>
+                <?php if (empty($visibleRows)) { ?><tr><td colspan="<?php echo (int) $user_class >= 9 && $workbenchSubmit === 'LOAD' ? 13 : 12; ?>" class="text-muted">No devices match these filters.</td></tr><?php } ?>
             </tbody>
         </table>
     </div>
