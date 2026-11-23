@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+    echo "Usage: bash migrate.sh MYSQL_OPTIONS DATABASE" >&2
+    echo "Example: bash migrate.sh -u raisepon -p raisepon" >&2
+    exit 2
+fi
+
+if ! command -v mysql >/dev/null 2>&1; then
+    echo "Error: mysql client not found." >&2
+    exit 1
+fi
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+export LC_ALL=C
+shopt -s nullglob
+migrations=("$script_dir"/*.sql)
+if [ "${#migrations[@]}" -eq 0 ]; then
+    echo "Error: no SQL migrations found in $script_dir." >&2
+    exit 1
+fi
+
+{
+    for migration in "${migrations[@]}"; do
+        echo "Loading $(basename -- "$migration")" >&2
+        cat -- "$migration"
+        printf '\n'
+    done
+} | mysql "$@"
+
+echo "Migrations completed successfully."

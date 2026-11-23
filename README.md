@@ -167,12 +167,30 @@ sudo systemctl restart rsyslog
 
 ## Upgrade an existing database
 
-Run the migrations before enabling the updated code:
+Back up the database and stop polling before upgrading. Check for duplicate
+distance records:
+
+```sql
+SELECT CUSTOMERS_ID, COUNT(*) AS records, MAX(ID) AS latest_id
+FROM ONU_DIST
+GROUP BY CUSTOMERS_ID
+HAVING COUNT(*) > 1;
+```
+
+Resolve any duplicates before running the distance migration. The application
+uses the row with the greatest `ID` as the latest distance; the migration will
+fail rather than delete existing rows.
+
+Run all SQL migrations before enabling the updated code:
 
 ```sh
-mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/migrations/2026_password_hash_column.sql
-mysql -u raisepon -p raisepon < /var/www/html/raisepon-3.0/migrations/2026_status_cache_tables.sql
+bash /var/www/html/raisepon-3.0/migrations/migrate.sh -u raisepon -p raisepon
 ```
+
+The runner passes its arguments to `mysql` and applies the SQL files in filename
+order. Use `-p` to prompt for the password; do not pass `--force`. If a migration
+fails, the runner stops, but earlier schema changes may already be applied.
+Resolve the error before rerunning it.
 
 ## First login
 
