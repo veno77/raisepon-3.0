@@ -11,18 +11,15 @@ if ($customer_id === false || $customer_id === null || $customer_id < 1) {
 
 try {
     $stmt = $db->prepare(
-        'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.SN,
+        'SELECT CUSTOMERS.NAME, CUSTOMERS.SN,
             CUSTOMERS.PON_ONU_ID, OLT.NAME AS OLT_NAME,
-                INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS,
-                OLT.RO, OLT.RW, OLT_MODEL.TYPE,
-            OLT_MODEL.NAME AS MODEL_NAME, PON.PORT_ID, PON.SLOT_ID,
+            PON.PORT_ID, PON.SLOT_ID,
             ONU_STATUS_CACHE.STATUS AS CACHED_STATUS,
             ONU_STATUS_CACHE.OFFLINE_REASON AS CACHED_OFFLINE_REASON,
             ONU_STATUS_CACHE.POLLED_AT AS STATUS_POLLED_AT,
             ONU_RX_POWER.RX_POWER AS CACHED_RX_POWER, ONU_DIST.DIST AS CACHED_DISTANCE
          FROM CUSTOMERS
          LEFT JOIN OLT ON CUSTOMERS.OLT = OLT.ID
-         LEFT JOIN OLT_MODEL ON OLT.MODEL = OLT_MODEL.ID
          LEFT JOIN PON ON CUSTOMERS.PON_PORT = PON.ID
          LEFT JOIN ONU_STATUS_CACHE ON CUSTOMERS.ID = ONU_STATUS_CACHE.CUSTOMERS_ID
          LEFT JOIN (
@@ -88,6 +85,5 @@ $polledAt = isset($onu['STATUS_POLLED_AT']) ? $onu['STATUS_POLLED_AT'] : null;
     </nav>
     <div id="output" class="rp-detail-content" aria-live="polite"></div>
 </main>
-<script src="./js/onu_live_status.js"></script>
 </body>
 </html>

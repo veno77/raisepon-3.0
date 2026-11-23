@@ -169,6 +169,7 @@ sudo chmod 600 /etc/cron.d/raisepon
 ```
 
 Cron reloads `/etc/cron.d` automatically. Check job output in `/var/log/raisepon/` and scheduler messages with `sudo journalctl -u cron`. `update_rrd.php` refreshes OLT/ONU status and optical-power caches; status remains unknown until its first successful poll.
+`update_data.php` synchronizes ONUs configured on the OLT with Raisepon.
 
 To receive OLT logs with rsyslog, create `/etc/rsyslog.d/raisepon.conf`:
 
@@ -268,6 +269,9 @@ them. The uninstaller above does not perform these steps.
    files, RRDs, logs and saved configuration secrets remain on disk.
 
 ## First login
+
+For the default deployment, open `http://your-server-ip/raisepon-3.0/`, or use
+your configured HTTPS URL.
 
 After running the installer, sign in as `admin` using the password entered during
 installation. The installer removes the seeded visitor account.

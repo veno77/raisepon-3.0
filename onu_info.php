@@ -27,7 +27,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	$customer_obj = new customers();
 	$customer_obj->setCustomer_id($customer_id);
 	$customer_obj->get_data_customer();
-	if ($_POST["type"] == "Reboot") {
+	if (in_array($_POST["type"], array("Reboot", "SET_RF", "SET_UNI"), true)) {
 		try {
 			$result = $db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME as NAME, SN, PON_ONU_ID, CUSTOMERS.SERVICE, CUSTOMERS.PON_PORT, CUSTOMERS.OLT, OLT.ID, INET_NTOA(OLT.IP_ADDRESS)as IP_ADDRESS, OLT.NAME as OLT_NAME, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE, PON.ID as PON_ID, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where CUSTOMERS.ID = '$customer_id'");
 		} catch (PDOException $e) {
@@ -46,7 +46,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			$name = $row['NAME'];
 			$pon_type = $row['PON_TYPE'];
 		}
-
+	}
+	if ($_POST["type"] == "Reboot") {
 		$index = $slot_id * 10000000 + $port_id * 100000 + $pon_onu_id;
 		$reboot_oid = $snmp_obj->get_pon_oid("onu_reboot_oid", $pon_type) . "." . $index;
 		snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
@@ -61,25 +62,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	}
 		
 	if ($_POST["type"] == "SET_RF") {
-		try {
-			$result = $db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME as NAME, SN, PON_ONU_ID, CUSTOMERS.SERVICE, CUSTOMERS.PON_PORT, CUSTOMERS.OLT, OLT.ID, INET_NTOA(OLT.IP_ADDRESS)as IP_ADDRESS, OLT.NAME as OLT_NAME, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE, PON.ID as PON_ID, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where CUSTOMERS.ID = '$customer_id'");
-		} catch (PDOException $e) {
-			echo "Connection Failed:" . $e->getMessage() . "\n";
-			exit;
-		}
-		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
-			$ip_address = $row['IP_ADDRESS'];
-			$port_id = $row['PORT_ID'];
-			$slot_id = $row['SLOT_ID'];
-			$pon_onu_id = $row['PON_ONU_ID'];
-			$olt_name = $row['OLT_NAME'];
-			$ro = $row['RO'];
-			$rw = $row['RW'];
-			$olt_type = $row['TYPE'];
-			$name = $row['NAME'];
-			$pon_type = $row['PON_TYPE'];
-		}
-
 		if ($pon_type == "EPON")
 			$index_rf = $slot_id * 10000000 + $port_id * 100000 + $pon_onu_id * 1000 + 162;						
 		if ($pon_type == "GPON") {
@@ -114,25 +96,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	}
 	
 	if ($_POST["type"] == "SET_UNI") {
-		try {
-			$result = $db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME as NAME, SN, PON_ONU_ID, CUSTOMERS.SERVICE, CUSTOMERS.PON_PORT, CUSTOMERS.OLT, OLT.ID, INET_NTOA(OLT.IP_ADDRESS)as IP_ADDRESS, OLT.NAME as OLT_NAME, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE, PON.ID as PON_ID, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where CUSTOMERS.ID = '$customer_id'");
-		} catch (PDOException $e) {
-			echo "Connection Failed:" . $e->getMessage() . "\n";
-			exit;
-		}
-		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
-			$ip_address = $row['IP_ADDRESS'];
-			$port_id = $row['PORT_ID'];
-			$slot_id = $row['SLOT_ID'];
-			$pon_onu_id = $row['PON_ONU_ID'];
-			$olt_name = $row['OLT_NAME'];
-			$ro = $row['RO'];
-			$rw = $row['RW'];
-			$olt_type = $row['TYPE'];
-			$name = $row['NAME'];
-			$pon_type = $row['PON_TYPE'];
-		}
-
 		if ($pon_type == "EPON")
 		$index_uni = $slot_id * 10000000 + $port_id * 100000 + $pon_onu_id * 1000 + $port_num;						
 		if ($pon_type == "GPON")
