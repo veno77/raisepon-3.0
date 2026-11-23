@@ -25,6 +25,9 @@ $customers_obj = new customers();
 <?php if (null !== $customers_obj->getCustomers_id()) {
 	$customers_obj->get_data_customer();					
 	print "<input type=\"hidden\" name=\"customers_id\" value=\"". $customers_obj->getCustomers_id() ."\">";
+	if (!empty($_POST['repair_onu']) && $_POST['repair_onu'] === 'YES') {
+		print "<input type=\"hidden\" name=\"repair_onu\" value=\"YES\">";
+	}
 	print "<input type=\"hidden\" name=\"old_olt\" value=\"". $customers_obj->getOld_olt() ."\">";
 	print "<input type=\"hidden\" name=\"old_pon_port\" value=\"". $customers_obj->getOld_pon_port() ."\">";
 	print "<input type=\"hidden\" name=\"old_pon_onu_id\" value=\"". $customers_obj->getOld_pon_onu_id() ."\">";

@@ -368,7 +368,7 @@ function getCustomerSearch(customers_id, submit_page) {
 function editCustomer(olt, pon_port, customers_id) {
 	jQuery.ajax({
 		url: "customers_modal.php",
-		data: {olt: olt, pon_port: pon_port, customers_id: customers_id},
+		data: {olt: olt, pon_port: pon_port, customers_id: customers_id, repair_onu: 'YES'},
 		type: "POST"
 	}).done(function(data){
 		$('#modalbody').html(data);

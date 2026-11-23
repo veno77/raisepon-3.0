@@ -36,6 +36,7 @@ class customers {
 	private $olt_id;
 	private $customer_id;
 	private $rf_state;
+	private $repair_onu = false;
 	private $db;
 
 	function __construct() {
@@ -67,6 +68,7 @@ class customers {
 				$this->old_onu_ip_address = !empty($_POST['old_onu_ip_address']) ? $this->test_input($_POST['old_onu_ip_address']) : null;
 				$this->page = !empty($_POST['page']) ? $this->test_input($_POST['page']) : null;
 				$this->old_state = !empty($_POST['old_state']) ? $this->test_input($_POST['old_state']) : "NO";
+				$this->repair_onu = isset($_POST['repair_onu']) && $_POST['repair_onu'] === 'YES';
 
 			}
 		
@@ -422,13 +424,15 @@ class customers {
 			}
 		}
 			
-		// Recreate the ONU only when its physical location changes.
+		// Recreate the ONU after a location change or an explicit illegal-ONU repair.
 		$locationChanged = ($this->old_olt != $this->olt)
 			|| ($this->old_pon_port != $this->pon_port);
-		if ($locationChanged && !empty($this->olt) && !empty($this->pon_port)) {
-			$error = $this->delete_onu_via_snmp();
-			if (!empty($error)) {
-				return $error;
+		if (($locationChanged || $this->repair_onu) && !empty($this->olt) && !empty($this->pon_port)) {
+			if ($locationChanged && !empty($this->old_olt) && !empty($this->old_pon_port) && !empty($this->old_pon_onu_id)) {
+				$error = $this->delete_onu_via_snmp();
+				if (!empty($error)) {
+					return $error;
+				}
 			}
 			
 		//UNLINK OLD RRD
@@ -872,7 +876,8 @@ class customers {
 			$session = new SNMP(SNMP::VERSION_2C, $this->old_olt_ip_address, $olt_rw);
 			$session->set($destroy_oid,'i', '6');
 			if ($session->getError()) {
-				$error = var_dump($session->getError());
+				$error = 'SNMP ONU removal failed: ' . $session->getError();
+				$session->close();
 				return $error;
 			}
 			$session->close();
@@ -1009,21 +1014,11 @@ class customers {
 				$session->set(array($sn_oid, $gponONUCreateMode_oid, $row_status_oid), array('s', 'i', 'i'), array($this->sn, '1', '1'));
 			}
 		}
-		/*	
 		if ($session->getError()) {
-			try {
-				$conn = db_connect::getInstance();
-				$result = $conn->db->query("DELETE FROM CUSTOMERS where ID='$this->customers_id'");
-			} catch (PDOException $e) {
-				$error = "Connection Failed:" . $e->getMessage() . "\n";
-				return $error;
-			}
-			$error = var_dump($session->getError());
+			$error = 'SNMP ONU provisioning failed: ' . $session->getError();
+			$session->close();
 			return $error;
 		}
-		
-		*/
-		
 		//SET RF STATE
 		if (!empty($this->state_rf)) {
 			if ($this->pon_type == "EPON")
@@ -1042,8 +1037,11 @@ class customers {
 			snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
 			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $olt_rw);
 			$session->set($onu_rf_status_oid, 'i', $this->state_rf);
-			if ($session->getError())
-					return(var_dump($session->getError()));
+			if ($session->getError()) {
+				$error = 'SNMP ONU RF configuration failed: ' . $session->getError();
+				$session->close();
+				return $error;
+			}
 		}
 		//SET UNI STATE
 		try {
@@ -1071,8 +1069,11 @@ class customers {
 			snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
 			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $olt_rw);
 			$session->set($uni_port_admin_set, 'i', $row['STATE']);
-			if ($session->getError())
-				return(var_dump($session->getError()));
+			if ($session->getError()) {
+				$error = 'SNMP ONU port configuration failed: ' . $session->getError();
+				$session->close();
+				return $error;
+			}
 		}
 		$session->close();
 		
@@ -1102,9 +1103,11 @@ class customers {
 		//SET THE NAME
 		$session->set($description_oid, 's', $name);
 		if ($session->getError()) {
-			$error = var_dump($session->getError());
+			$error = 'SNMP ONU name update failed: ' . $session->getError();
+			$session->close();
 			return $error;
 		}
+		$session->close();
 	}
 	function set_state(){
 		  try {
