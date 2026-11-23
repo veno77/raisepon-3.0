@@ -120,24 +120,30 @@ require_once __DIR__ . '/navigation.php';
         <p class="rp-page-subtitle">Read-only comparison of the last OLT scan with current customer records.</p>
     </div></header>
     <?php if ($error !== '') { ?><div class="alert alert-warning"><?php echo raisepon_escape($error); ?></div><?php } ?>
-    <form method="get" class="rp-toolbar-form">
-        <div class="form-group">
-            <label for="inventory-olt">OLT</label>
-            <select class="form-control" id="inventory-olt" name="olt_id">
-                <option value="">Select OLT</option>
-                <?php foreach ($olts as $olt) { ?>
-                <option value="<?php echo raisepon_escape($olt['ID']); ?>"<?php echo $selectedOlt && $olt['ID'] == $oltId ? ' selected' : ''; ?>><?php echo raisepon_escape($olt['NAME']); ?></option>
-                <?php } ?>
-            </select>
+    <section class="rp-toolbar rp-workbench-toolbar" aria-label="Inventory controls">
+        <form method="get" class="rp-toolbar-form">
+            <div class="form-group">
+                <label for="inventory-olt">OLT</label>
+                <select class="form-control" id="inventory-olt" name="olt_id">
+                    <option value="">Select OLT</option>
+                    <?php foreach ($olts as $olt) { ?>
+                    <option value="<?php echo raisepon_escape($olt['ID']); ?>"<?php echo $selectedOlt && $olt['ID'] == $oltId ? ' selected' : ''; ?>><?php echo raisepon_escape($olt['NAME']); ?></option>
+                    <?php } ?>
+                </select>
+            </div>
+            <button class="btn btn-default" type="submit">Show inventory</button>
+        </form>
+        <?php if ($selectedOlt) { ?>
+        <div class="rp-toolbar-utility">
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="<?php echo raisepon_escape(csrf_token()); ?>">
+                <input type="hidden" name="olt_id" value="<?php echo raisepon_escape($oltId); ?>">
+                <button class="btn btn-primary" type="submit">Scan OLT</button>
+            </form>
         </div>
-        <button class="btn btn-default" type="submit">Show inventory</button>
-    </form>
+        <?php } ?>
+    </section>
     <?php if ($selectedOlt) { ?>
-    <form method="post">
-        <input type="hidden" name="csrf_token" value="<?php echo raisepon_escape(csrf_token()); ?>">
-        <input type="hidden" name="olt_id" value="<?php echo raisepon_escape($oltId); ?>">
-        <button class="btn btn-primary" type="submit">Scan OLT</button>
-    </form>
     <p>Scans use the PON types configured for this OLT. The existing automatic import may change the database independently.</p>
     <?php if (!$cache || !$cache['SCANNED_AT']) { ?>
         <div class="alert alert-warning">No successful inventory scan yet.</div>

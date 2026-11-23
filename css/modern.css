@@ -512,8 +512,11 @@ body {
 }
 
 .rp-toolbar-utility {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 0 0 14px;
-    text-align: right;
 }
 
 .rp-content-section {
@@ -1022,7 +1025,7 @@ th[aria-sort="descending"] .rp-sort-button::after {
     }
 
     .rp-toolbar-utility {
-        text-align: left;
+        justify-content: flex-start;
     }
 
     .rp-metric-grid {

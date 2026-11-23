@@ -199,10 +199,13 @@ Resolve any duplicates before running the distance migration. The application
 uses the row with the greatest `ID` as the latest distance; the migration will
 fail rather than delete existing rows.
 
-Run all SQL migrations before enabling the updated code:
+Run all SQL migrations before enabling the updated code. Use the same database
+host and name configured for the web application (`RASEPON_DB_HOST` and
+`RASEPON_DB_NAME`). Replace `DB_HOST`, `DB_USER`, and `DB_NAME` below with the
+appropriate values; `DB_USER` must have permission to change the schema.
 
 ```sh
-bash /var/www/html/raisepon-3.0/migrations/migrate.sh -u raisepon -p raisepon
+bash /var/www/html/raisepon-3.0/migrations/migrate.sh -h DB_HOST -u DB_USER -p DB_NAME
 ```
 
 The runner passes its arguments to `mysql` and applies the SQL files in filename

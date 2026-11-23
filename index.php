@@ -121,12 +121,14 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
                 <button class="btn btn-primary" type="button" onclick="SearchIndex();">Search</button>
             </div>
         </form>
-        <form id="unassigned" method="post" class="rp-toolbar-utility">
-            <input type="hidden" name="csrf_token" value="<?php echo e($_SESSION['csrf_token']); ?>">
-            <input type="hidden" name="SUBMIT" value="UNASSIGNED">
-            <button class="btn btn-default" type="button" onclick="UnassignedIndex();">Unassigned devices</button>
-        </form>
-        <a class="btn btn-default" href="onu_inventory.php">OLT ONU inventory</a>
+        <div class="rp-toolbar-utility">
+            <form id="unassigned" method="post">
+                <input type="hidden" name="csrf_token" value="<?php echo e($_SESSION['csrf_token']); ?>">
+                <input type="hidden" name="SUBMIT" value="UNASSIGNED">
+                <button class="btn btn-default" type="button" onclick="UnassignedIndex();">Unassigned devices</button>
+            </form>
+            <a class="btn btn-default" href="onu_inventory.php">OLT ONU inventory</a>
+        </div>
     </section>
 </main>
 <section id="output" class="rp-results" aria-live="polite"></section>
