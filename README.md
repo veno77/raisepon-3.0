@@ -171,6 +171,11 @@ sudo chmod 600 /etc/cron.d/raisepon
 Cron reloads `/etc/cron.d` automatically. Check job output in `/var/log/raisepon/` and scheduler messages with `sudo journalctl -u cron`. `update_rrd.php` refreshes OLT/ONU status and optical-power caches; status remains unknown until its first successful poll.
 `update_data.php` synchronizes ONUs configured on the OLT with Raisepon.
 
+The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
+IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs
+need at least two successful polls before traffic appears; unsupported or failed
+counter reads are logged rather than recorded as zero.
+
 To receive OLT logs with rsyslog, create `/etc/rsyslog.d/raisepon.conf`:
 
 ```text

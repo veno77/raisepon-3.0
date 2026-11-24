@@ -2,6 +2,7 @@
 include ("common.php");
 include ("dbconnect.php");
 include ("classes/snmp_class.php");
+include_once ("classes/pon_class.php");
 
 $mac_address_table = $olt_id = $type = "";
 $snmp_obj = new snmp_oid();
@@ -585,13 +586,47 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		snmp_set_enum_print(TRUE);
 		snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
 		$session = new SNMP(SNMP::VERSION_2C, $ip_address, $ro, 5000000);
-		$status = $session->get($snmp_obj->get_pon_oid("olt_status_oid", "OLT"));
+		$statusType = $olt_type == "XGSPON" ? "XGSPON_OLT" : "OLT";
+		$status = $session->get($snmp_obj->get_pon_oid("olt_status_oid", $statusType));
 		if ($status) {
 			$dot3StatsIndex = $snmp_obj->get_pon_oid("dot3StatsIndex", "OLT");
+			$session = new SNMP(SNMP::VERSION_2C, $ip_address, $ro, 5000000);
 			$output = $session->walk($dot3StatsIndex);
+			$graphPorts = array();
+			if (is_array($output)) {
+				foreach ($output as $index) {
+					$session = new SNMP(SNMP::VERSION_2C, $ip_address, $ro, 5000000);
+					$description = $session->get($snmp_obj->get_pon_oid("ifDescr", "OLT") . "." . $index);
+					if ($description === false) {
+						error_log("Unable to read interface description for OLT $ip_address index=$index");
+						$graphPorts[(string) $index] = null;
+					} else {
+						$graphPorts[(string) $index] = str_replace("\"", "", $description);
+					}
+				}
+			} else {
+				error_log("Unable to discover Ethernet graph ports for OLT $ip_address");
+				print '<p>Unable to discover Ethernet graph ports.</p>';
+			}
+			try {
+				$ponPorts = $db->prepare("SELECT PON.SLOT_ID, PON.PORT_ID FROM PON INNER JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID WHERE PON.OLT = ? AND CARDS_MODEL.PON_TYPE = 'XGSPON' ORDER BY PON.SLOT_ID, PON.PORT_ID");
+				$ponPorts->execute(array($olt_id));
+				$pon_obj = new pon();
+				while ($ponRow = $ponPorts->fetch(PDO::FETCH_ASSOC)) {
+					$index = $pon_obj->type3ponid($ponRow['SLOT_ID'], $ponRow['PORT_ID']);
+					if (!isset($graphPorts[(string) $index])) {
+						$graphPorts[(string) $index] = 'PON ' . $ponRow['SLOT_ID'] . '/' . $ponRow['PORT_ID'];
+					}
+				}
+			} catch (PDOException $e) {
+				error_log('Unable to load PON graph ports: ' . $e->getMessage());
+				print '<p>Unable to load PON graph ports.</p>';
+			}
 			print '<div class="rp-graphs-grid">';
-			foreach ($output as $oid => $index) {
-				$ifDescr = str_replace("\"", "", $session->get($snmp_obj->get_pon_oid("ifDescr", "OLT"). "." . $index));
+			foreach ($graphPorts as $index => $ifDescr) {
+				if ($ifDescr === null) {
+					$ifDescr = 'Interface ' . $index;
+				}
 				$rrd_name = dirname(__FILE__) . "/rrd/" . $ip_address . "_". $index . "_traffic.rrd";
 				$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=b/s", "--title=$ifDescr",
 				"DEF:inoctets=$rrd_name:input:AVERAGE",
@@ -620,7 +655,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				if( !is_array($ret) )
 				{
 					$err = rrd_error();
-					echo "rrd_graph() ERROR: $err\n";
+					error_log("RRD graph error for $rrd_name: $err");
+					print '<p>Unable to generate ' . htmlspecialchars($ifDescr, ENT_QUOTES, 'UTF-8') . ' graph: ' . htmlspecialchars($err, ENT_QUOTES, 'UTF-8') . '</p>';
+					continue;
 				}
 				
 				$trafficLabel = $ifDescr . ' traffic';
@@ -696,6 +733,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			}
 			print '<figure class="rp-graph"><figcaption>CPU utilization</figcaption><img src="rrd/' . rawurlencode($rrd_cpu_url) . '" alt="OLT CPU utilization chart" loading="lazy"></figure>';
 			print '</div>';
+		} else {
+			error_log("Unable to read graph status for OLT $ip_address");
+			print '<p>Unable to load graphs: OLT status could not be read.</p>';
 		}
 	}
 }

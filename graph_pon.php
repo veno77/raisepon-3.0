@@ -1,6 +1,7 @@
 <?php
 include ("common.php");
 include ("dbconnect.php");
+include_once ("classes/pon_class.php");
 
 if ($_GET) {
 	$type = $_GET['type'];
@@ -10,14 +11,17 @@ if ($_GET) {
 		exit;
 	} else {
 		try {
-			 $result = $db->query("SELECT PON.ID, PON.SLOT_ID, PON.PORT_ID, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS from PON LEFT JOIN OLT on PON.OLT=OLT.ID where PON.ID = '$id'");
+			 $result = $db->query("SELECT PON.ID, PON.SLOT_ID, PON.PORT_ID, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, CARDS_MODEL.PON_TYPE from PON LEFT JOIN OLT on PON.OLT=OLT.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where PON.ID = '$id'");
 		} catch (PDOException $e) {
 				echo "Connection Failed:" . $e->getMessage() . "\n";
 				exit;
 		}
 
 		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
-			$pon_id = type2ponid($row{'SLOT_ID'},$row{'PORT_ID'});	
+			$pon_obj = new pon();
+			$pon_id = $row['PON_TYPE'] == 'XGSPON'
+				? $pon_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID'])
+				: $pon_obj->type2ponid($row['SLOT_ID'], $row['PORT_ID']);
 			$olt_ip_address = $row["IP_ADDRESS"];
 			$rrd_name = dirname(__FILE__) . "/rrd/" . $olt_ip_address . "_" . $pon_id . "_" . $type . ".rrd";
 			if ($type == "unicast" || $type == "broadcast" || $type == "multicast") {	

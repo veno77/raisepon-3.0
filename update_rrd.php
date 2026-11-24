@@ -93,8 +93,8 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     $session = new_snmp_session($ip, $community);
     $values = @$session->get($oids);
 
-    if (!is_array($values)) {
-        error_log("SNMP multi-get failed for $ip oids=" . implode(",", $oids));
+    if (!is_array($values) || count($values) !== count($oids)) {
+        error_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(",", $oids));
         return array_fill(0, count($oids), false);
     }
 
@@ -406,6 +406,7 @@ $db->commit();
 
 // UPDATE OLT GRAPHS
 
+$updatedTrafficRrds = array();
 try {
 	$result = $db->query("SELECT OLT.ID, OLT.NAME as OLT_NAME, MODEL, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE as TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID");
 } catch (PDOException $e) {
@@ -449,8 +450,13 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		}
 
 		foreach ($portStats as $index => $stats) {
-			$in  = $stats['in']  ?? 0;
-			$out = $stats['out'] ?? 0;
+			$in = $stats['in'] ?? null;
+			$out = $stats['out'] ?? null;
+			if (!is_scalar($in) || !is_scalar($out) ||
+				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
+				error_log("Invalid interface traffic counters for $ip_address index=$index");
+				continue;
+			}
 
 			$rrd_name = __DIR__ . "/rrd/" . $ip_address . "_" . $index . "_traffic.rrd";
 
@@ -482,6 +488,8 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
 			if ($ret == 0) {
 				echo "RRD update error: " . rrd_error() . "\n";
+			} else {
+				$updatedTrafficRrds[$rrd_name] = true;
 			}
 		}
 		if ($olt_type == "XGSPON") {
@@ -680,48 +688,35 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				return $err;
 			}
 		}
-		if ($row['PON_TYPE'] == "XGSPON") {
-			$trafficValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], array($ifHCInOctets, $ifHCOutOctets));
-			$total_input_traffic = $trafficValues[0];
-			$total_output_traffic = $trafficValues[1];
-			$ret = rrd_update($rrd_name, array("N:$total_input_traffic:$total_output_traffic"));
-		}else{
-			$ponCounterOids = array(
-				$ifHCInOctets, $ifHCOutOctets,
-				$ifHCInUcastPkts, $ifHCOutUcastPkts,
-				$ifHCInBroadcastPkts, $ifHCOutBroadcastPkts,
-				$ifHCInMulticastPkts, $ifHCOutMulticastPkts,
-			);
-			$ponCounterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $ponCounterOids);
-			$total_input_traffic = $ponCounterValues[0];
-			$total_output_traffic = $ponCounterValues[1];
-			$ret = rrd_update($rrd_name, array("N:$total_input_traffic:$total_output_traffic"));
-
-			$unicast_in = $ponCounterValues[2];
-			$unicast_out = $ponCounterValues[3];
-			$ret = rrd_update($rrd_unicast, array("N:$unicast_in:$unicast_out"));
-			if( $ret == 0 )
-			{
-				$err = rrd_error();
-				echo "ERROR occurred: $err\n";
+		$ponCounterOids = array(
+			$ifHCInOctets, $ifHCOutOctets,
+			$ifHCInUcastPkts, $ifHCOutUcastPkts,
+			$ifHCInBroadcastPkts, $ifHCOutBroadcastPkts,
+			$ifHCInMulticastPkts, $ifHCOutMulticastPkts,
+		);
+		$ponCounterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $ponCounterOids);
+		$ponRrds = array($rrd_name, $rrd_unicast, $rrd_broadcast, $rrd_multicast);
+		foreach ($ponRrds as $counterIndex => $rrdFile) {
+			if ($counterIndex === 0 && isset($updatedTrafficRrds[$rrdFile])) {
+				continue;
 			}
-
-			$broadcast_in = $ponCounterValues[4];
-			$broadcast_out = $ponCounterValues[5];
-			$ret = rrd_update($rrd_broadcast, array("N:$broadcast_in:$broadcast_out"));
-			if( $ret == 0 )
-			{
-				$err = rrd_error();
-				echo "ERROR occurred: $err\n";
+			$in = $ponCounterValues[$counterIndex * 2] ?? null;
+			$out = $ponCounterValues[$counterIndex * 2 + 1] ?? null;
+			if (!is_scalar($in) || !is_scalar($out) ||
+				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
+				$pair = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], array_slice($ponCounterOids, $counterIndex * 2, 2));
+				$in = $pair[0] ?? null;
+				$out = $pair[1] ?? null;
 			}
-
-			$multicast_in = $ponCounterValues[6];
-			$multicast_out = $ponCounterValues[7];
-			$ret = rrd_update($rrd_multicast, array("N:$multicast_in:$multicast_out"));
-			if( $ret == 0 )
-			{
-				$err = rrd_error();
-				echo "ERROR occurred: $err\n";
+			if (!is_scalar($in) || !is_scalar($out) ||
+				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
+				error_log("Invalid PON counters for $ip_address index=$port rrd=$rrdFile");
+				continue;
+			}
+			if (!rrd_update($rrdFile, array("N:$in:$out"))) {
+				error_log("RRD update error for $rrdFile: " . rrd_error());
+			} elseif ($counterIndex === 0) {
+				$updatedTrafficRrds[$rrdFile] = true;
 			}
 		}
 	}
