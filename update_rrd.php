@@ -3,6 +3,7 @@ include_once("dbconnect.php");
 include_once("classes/snmp_class.php");
 include_once("classes/customers_class.php");
 include_once("classes/pon_class.php");
+require_once __DIR__ . '/classes/olt_temperature.php';
 
 $pollStartedAt = microtime(true);
 try {
@@ -110,6 +111,74 @@ function snmp_walk_safe($ip, $community, $oid) {
     }
 
     return $value;
+}
+
+function xgspon_temperature_readings($ip, $community) {
+    $descriptionOid = get_oid_cached('olt_temp_description_oid', 'XGSPON_OLT');
+    $descriptions = snmp_walk_safe($ip, $community, $descriptionOid);
+    if (!is_array($descriptions)) {
+        return false;
+    }
+
+    $sensors = xgspon_temperature_sensors($descriptions, $descriptionOid);
+    if (!$sensors) {
+        error_log("No XGS-PON temperature sensors found for $ip");
+        return false;
+    }
+    $readings = array();
+    foreach ($sensors as $index => $description) {
+        $value = snmp_get_safe($ip, $community, get_oid_cached('olt_temp_oid', 'XGSPON_OLT') . '.' . $index);
+        if (!is_numeric($value) || !is_finite((float) $value)) {
+            error_log("Invalid or unavailable XGS-PON temperature for $ip sensor=$index");
+            $value = null;
+        }
+        $readings[$index] = $value;
+    }
+    return array($sensors, $readings);
+}
+
+function prepare_xgspon_temperature_rrd($file) {
+    $info = rrd_info($file);
+    if (!is_array($info) || !array_key_exists('ds[temp].min', $info) || !array_key_exists('ds[temp].max', $info)) {
+        error_log("Unable to read temperature RRD bounds for $file: " . rrd_error());
+        return false;
+    }
+    $min = $info['ds[temp].min'];
+    $max = $info['ds[temp].max'];
+    if ((is_numeric($min) && is_finite((float) $min)) || (is_numeric($max) && is_finite((float) $max))) {
+        if (!rrd_tune($file, array('--minimum', 'temp:U', '--maximum', 'temp:U'))) {
+            error_log("Unable to tune temperature RRD bounds for $file: " . rrd_error());
+            return false;
+        }
+    }
+    return true;
+}
+
+function update_temperature_rrd($file, $temperature, $unbounded) {
+    if (!is_file($file)) {
+        $opts = array("--step", "300", "--start", "0",
+            $unbounded ? "DS:temp:GAUGE:1800:U:U" : "DS:temp:GAUGE:1800:0:100",
+            "RRA:AVERAGE:0.5:1:600",
+            "RRA:AVERAGE:0.5:6:700",
+            "RRA:AVERAGE:0.5:24:775",
+            "RRA:AVERAGE:0.5:288:797",
+            "RRA:MAX:0.5:1:600",
+            "RRA:MAX:0.5:6:700",
+            "RRA:MAX:0.5:24:775",
+            "RRA:MAX:0.5:288:797"
+        );
+        if (!rrd_create($file, $opts)) {
+            error_log("Unable to create temperature RRD $file: " . rrd_error());
+            return;
+        }
+    } elseif ($unbounded && !prepare_xgspon_temperature_rrd($file)) {
+        return;
+    }
+
+    $value = $temperature === null ? 'U' : $temperature;
+    if (!rrd_update($file, array("N:$value"))) {
+        error_log("Unable to update temperature RRD $file: " . rrd_error());
+    }
 }
 
 try {
@@ -432,21 +501,19 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID);
 		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID);
 
-		// If SNMP fails → skip safely (prevents fatal errors)
+		$portStats = [];
 		if (!is_array($inOctets) || !is_array($outOctets)) {
 			error_log("SNMP walk failed for OLT: $ip_address");
-			continue;
-		}
-		$portStats = [];
+		} else {
+			foreach ($inOctets as $oid => $value) {
+				$index = (int)substr(strrchr($oid, '.'), 1);
+				$portStats[$index]['in'] = $value;
+			}
 
-		foreach ($inOctets as $oid => $value) {
-			$index = (int)substr(strrchr($oid, '.'), 1);
-			$portStats[$index]['in'] = $value;
-		}
-
-		foreach ($outOctets as $oid => $value) {
-			$index = (int)substr(strrchr($oid, '.'), 1);
-			$portStats[$index]['out'] = $value;
+			foreach ($outOctets as $oid => $value) {
+				$index = (int)substr(strrchr($oid, '.'), 1);
+				$portStats[$index]['out'] = $value;
+			}
 		}
 
 		foreach ($portStats as $index => $stats) {
@@ -493,44 +560,33 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			}
 		}
 		if ($olt_type == "XGSPON") {
-			$olt_temp_oid = get_oid_cached("olt_temp_oid", "XGSPON_OLT");
+			$temperatureData = xgspon_temperature_readings($row['IP_ADDRESS'], $row['RO']);
+			$olt_temp = null;
+			if (is_array($temperatureData)) {
+				list($sensors, $readings) = $temperatureData;
+				$environmentIndices = xgspon_environment_indices($sensors);
+				if (count($environmentIndices) === 1) {
+					$olt_temp = $readings[$environmentIndices[0]];
+				} else {
+					error_log("Expected one XGS-PON Environment temperature sensor for $ip_address; found " . count($environmentIndices));
+				}
+				foreach ($readings as $index => $reading) {
+					$sensorRrd = __DIR__ . "/rrd/" . xgspon_temperature_rrd_name($ip_address, $index);
+					update_temperature_rrd($sensorRrd, $reading, true);
+				}
+			}
 			$olt_cpu_oid = get_oid_cached("olt_cpu_oid", "XGSPON_OLT");
 		}else{
-			$olt_temp_oid = get_oid_cached("olt_temp_oid", "OLT");
+			$olt_temp = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], get_oid_cached("olt_temp_oid", "OLT"));
 			$olt_cpu_oid = get_oid_cached("olt_cpu_oid", "OLT");
 		}
 		$rrd_name_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.rrd";
 		$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
-		$olt_temp = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $olt_temp_oid);
-		$temperatureCache = is_numeric($olt_temp) ? (float) $olt_temp : null;
-		if(!is_file($rrd_name_temp)){
-			$opts = array( "--step", "300", "--start", "0",
-			   "DS:temp:GAUGE:1800:0:100",
-			   "RRA:AVERAGE:0.5:1:600",
-			   "RRA:AVERAGE:0.5:6:700",
-			   "RRA:AVERAGE:0.5:24:775",
-			   "RRA:AVERAGE:0.5:288:797",
-			   "RRA:MAX:0.5:1:600",
-			   "RRA:MAX:0.5:6:700",
-			   "RRA:MAX:0.5:24:775",
-			   "RRA:MAX:0.5:288:797"
-			);
-
-			$ret = rrd_create($rrd_name_temp, $opts);
-
-			if( $ret == 0 )
-			{
-				$err = rrd_error();
-				return $err;
-			}
+		$temperatureCache = is_numeric($olt_temp) && is_finite((float) $olt_temp) ? (float) $olt_temp : null;
+		if ($temperatureCache === null) {
+			error_log("Invalid or unavailable OLT temperature for $ip_address");
 		}
-
-		$ret = rrd_update($rrd_name_temp, array("N:$olt_temp"));
-		if( $ret == 0 )
-		{
-			$err = rrd_error();
-				echo "ERROR occurred: $err\n";
-		}
+		update_temperature_rrd($rrd_name_temp, $temperatureCache === null ? null : $olt_temp, $olt_type == "XGSPON");
 
 		$opts = array( "--step", "300", "--start", "0");
 

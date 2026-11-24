@@ -3,6 +3,7 @@ include ("common.php");
 include ("dbconnect.php");
 include ("classes/snmp_class.php");
 include_once ("classes/pon_class.php");
+require_once __DIR__ . '/classes/olt_temperature.php';
 
 $mac_address_table = $olt_id = $type = "";
 $snmp_obj = new snmp_oid();
@@ -669,26 +670,81 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				print '</button></figure>';
 			}	
 			$rrd_name_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.rrd";
-			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=Temperature (°C)", "--title=OLT Temperature",
-				"DEF:temp=$rrd_name_temp:temp:AVERAGE",
-				"LINE2:temp#FF0000:Temp",
-				"GPRINT:temp:MAX:Max\: %8.0lf°C",
-				"COMMENT:  ",
-				"GPRINT:temp:MIN:Min\: %8.0lf°C",
-				"COMMENT:  ",
-				"GPRINT:temp:LAST:Last\: %8.0lf°C\\r"				
-			);
+			$opts = array("--start", "-1d", "--vertical-label=Temperature (°C)", "--title=OLT Temperature");
+			$temperatureReady = true;
+			if ($olt_type == "XGSPON") {
+				$descriptionOid = $snmp_obj->get_pon_oid('olt_temp_description_oid', 'XGSPON_OLT');
+				$temperatureSession = new SNMP(SNMP::VERSION_2C, $ip_address, $ro, 5000000);
+				$temperatureSession->valueretrieval = SNMP_VALUE_PLAIN;
+				$temperatureSession->oid_output_format = SNMP_OID_OUTPUT_NUMERIC;
+				$descriptions = @$temperatureSession->walk($descriptionOid);
+				if (!is_array($descriptions)) {
+					error_log("Unable to discover XGS-PON temperature sensors for OLT $ip_address");
+					print '<p>Unable to discover temperature sensors.</p>';
+					$temperatureReady = false;
+				} else {
+					$sensors = xgspon_temperature_sensors($descriptions, $descriptionOid);
+					$environmentIndices = xgspon_environment_indices($sensors);
+					$colors = array('FF0000', '0072B2', '009E73', 'CC79A7', 'E69F00', '56B4E9', 'D55E00', '6A3D9A');
+					$series = 0;
+					foreach ($sensors as $index => $description) {
+						$sensorRrd = dirname(__FILE__) . "/rrd/" . xgspon_temperature_rrd_name($ip_address, $index);
+						if (count($environmentIndices) === 1 && (string) $environmentIndices[0] === (string) $index) {
+							if (is_array(@rrd_info($rrd_name_temp))) {
+								$sensorRrd = $rrd_name_temp;
+							} else {
+								$legacyError = rrd_error();
+								if (is_file($rrd_name_temp)) {
+									error_log("Environment temperature RRD unavailable for $ip_address: $legacyError");
+								}
+							}
+						}
+						if ($sensorRrd !== $rrd_name_temp && !is_array(@rrd_info($sensorRrd))) {
+							error_log("Temperature RRD unavailable for $ip_address sensor=$index: " . rrd_error());
+							print '<p>Temperature data unavailable for ' . htmlspecialchars($description, ENT_QUOTES, 'UTF-8') . ' (' . htmlspecialchars((string) $index, ENT_QUOTES, 'UTF-8') . ').</p>';
+							continue;
+						}
+						$label = str_replace(array('\\', ':', "\r", "\n"), array('\\\\', '\\:', ' ', ' '), $description . ' (' . $index . ')');
+						$color = $colors[$series % count($colors)];
+						$opts[] = "DEF:temp$series=$sensorRrd:temp:AVERAGE";
+						$opts[] = "LINE2:temp$series#$color:$label";
+						$opts[] = "GPRINT:temp$series:MAX: Max\\: %5.1lf°C";
+						$opts[] = "GPRINT:temp$series:MIN: Min\\: %5.1lf°C";
+						$opts[] = "GPRINT:temp$series:LAST: Last\\: %5.1lf°C\\r";
+						$series++;
+					}
+					if ($series === 0) {
+						error_log("No XGS-PON temperature graph data available for OLT $ip_address");
+						print '<p>No temperature graph data available.</p>';
+						$temperatureReady = false;
+					}
+				}
+			} else {
+				array_push($opts,
+					"DEF:temp=$rrd_name_temp:temp:AVERAGE",
+					"LINE2:temp#FF0000:Temp",
+					"GPRINT:temp:MAX:Max\: %8.0lf°C",
+					"COMMENT:  ",
+					"GPRINT:temp:MIN:Min\: %8.0lf°C",
+					"COMMENT:  ",
+					"GPRINT:temp:LAST:Last\: %8.0lf°C\\r"
+				);
+			}
 		
 			$rrd_temp_url = $ip_address . "_temp.gif";
-			$rrd_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.gif";		
-			array_unshift($opts, '--width=500', '--height=140');
-			$ret = rrd_graph($rrd_temp, $opts);
-			if( !is_array($ret) )
-			{
-				$err = rrd_error();
-				echo "rrd_graph() ERROR: $err\n";
+			if ($temperatureReady) {
+				$rrd_temp = dirname(__FILE__) . "/rrd/" . $ip_address . "_temp.gif";
+				array_unshift($opts, '--width=500', '--height=140');
+				$ret = rrd_graph($rrd_temp, $opts);
+				if (!is_array($ret)) {
+					$err = rrd_error();
+					error_log("Temperature graph error for $rrd_name_temp: $err");
+					print '<p>Unable to generate temperature graph: ' . htmlspecialchars($err, ENT_QUOTES, 'UTF-8') . '</p>';
+				} else {
+					$cacheQuery = $olt_type == "XGSPON" ? '?t=' . time() : '';
+					print '<figure class="rp-graph"><figcaption>Temperature</figcaption><img src="rrd/' . rawurlencode($rrd_temp_url) . $cacheQuery . '" alt="OLT temperature chart" loading="lazy"></figure>';
+				}
 			}
-			print '<figure class="rp-graph"><figcaption>Temperature</figcaption><img src="rrd/' . rawurlencode($rrd_temp_url) . '" alt="OLT temperature chart" loading="lazy"></figure>';
 			$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
 			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=Utilization %", "--title=OLT CPU");
 			$snmp_obj = new snmp_oid();

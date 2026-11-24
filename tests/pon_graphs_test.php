@@ -3,12 +3,16 @@
 if (isset($argv[1])) {
     $scenario = $argv[1];
     $portType = $scenario === 'poll-epon' ? 'EPON' :
-        ($scenario === 'poll-gpon' || $scenario === 'detail-gpon' ? 'GPON' : 'XGSPON');
+        (in_array($scenario, array('poll-gpon', 'detail-gpon', 'view-gpon'), true) ? 'GPON' : 'XGSPON');
     $index = $portType === 'XGSPON' ? '2686484481' : '65';
+    $testPonIndex = $index;
     $rrdUpdates = array();
+    $rrdCreates = array();
+    $rrdTunes = array();
     $rrdGraphs = array();
     $rrdGraphCalls = array();
     $snmpRequests = array();
+    $metricUpdates = array();
 
     define('SNMP_VALUE_PLAIN', 0);
     define('SNMP_VALUE_LIBRARY', 1);
@@ -17,7 +21,26 @@ if (isset($argv[1])) {
     function snmp_set_quick_print($value) {}
     function snmp_set_enum_print($value) {}
     function snmp_set_valueretrieval($value) {}
-    function rrd_create($file, $opts) { return true; }
+    function rrd_create($file, $opts) {
+        global $rrdCreates;
+        $rrdCreates[basename($file)] = $opts;
+        return true;
+    }
+    function rrd_info($file) {
+        global $scenario;
+        if ($scenario === 'poll-temp-info-failure') { return false; }
+        if ($scenario === 'view-temp-missing-rrd' && strpos($file, '_temp_1115848707.rrd') !== false) { return false; }
+        if ($scenario === 'view-temp-legacy-missing' && basename($file) === '192.0.2.1_temp.rrd') { return false; }
+        if ($scenario === 'poll-temp-unbounded') {
+            return array('ds[temp].min' => NAN, 'ds[temp].max' => NAN);
+        }
+        return array('ds[temp].min' => 0.0, 'ds[temp].max' => 100.0);
+    }
+    function rrd_tune($file, $opts) {
+        global $rrdTunes, $scenario;
+        $rrdTunes[] = array($file, $opts);
+        return $scenario !== 'poll-temp-tune-failure';
+    }
     function rrd_update($file, $values) {
         global $rrdUpdates;
         $rrdUpdates[basename($file)][] = $values[0];
@@ -28,6 +51,9 @@ if (isset($argv[1])) {
         $rrdGraphs[basename($file)] = $opts;
         $rrdGraphCalls[] = basename($file);
         if ($scenario === 'view-error' && strpos($file, '_2686484481_traffic.gif') !== false) {
+            return false;
+        }
+        if ($scenario === 'view-temp-error' && strpos($file, '_temp.gif') !== false) {
             return false;
         }
         return array(500, 140);
@@ -45,6 +71,15 @@ if (isset($argv[1])) {
             if (!is_array($oids)) {
                 if ($scenario === 'view-status-failure' && $oids === '1.3.6.1.4.1.8886.2.1.1.21.0') {
                     return false;
+                }
+                if ($oids === '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848705') {
+                    if ($scenario === 'poll-temp-read-failure') { return false; }
+                    if ($scenario === 'poll-temp-invalid') { return 'No Such Instance'; }
+                    return $scenario === 'poll-temp-negative' ? '-5' : '42';
+                }
+                if ($oids === '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848706') { return '42'; }
+                if ($oids === '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848707') {
+                    return $scenario === 'poll-temp-partial' ? false : '58';
                 }
                 if (strpos($oids, '1.3.6.1.2.1.2.2.1.2.') === 0) {
                     if ($scenario === 'view-description-failure') { return false; }
@@ -68,6 +103,23 @@ if (isset($argv[1])) {
         }
         public function walk($oid) {
             global $index, $scenario;
+            if ($oid === '1.3.6.1.4.1.8886.2.11.15.2.1.15') {
+                if (in_array($scenario, array('poll-temp-walk-failure', 'view-temp-walk-failure'), true)) { return false; }
+                if (in_array($scenario, array('poll-temp-empty', 'view-temp-empty'), true)) { return array(); }
+                $sensors = array(
+                    '.' . $oid . '.1115848705' => 'Environment',
+                    '.' . $oid . '.1115848706' => $scenario === 'view-temp-escape' ? 'Switch: Chip' : 'Switch Chip',
+                    '.' . $oid . '.1115848707' => 'PON Chip',
+                );
+                if ($scenario === 'poll-temp-missing') { unset($sensors['.' . $oid . '.1115848705']); }
+                if (in_array($scenario, array('poll-temp-ambiguous', 'view-temp-ambiguous'), true)) {
+                    $sensors['.' . $oid . '.222'] = 'Environment';
+                }
+                if (in_array($scenario, array('poll-temp-extra', 'view-temp-extra'), true)) {
+                    $sensors['.' . $oid . '.333'] = 'Additional Sensor';
+                }
+                return $sensors;
+            }
             if ($oid === '1.3.6.1.2.1.31.1.1.1.6') {
                 return in_array($scenario, array('poll-walk-failure', 'poll-short-walk'), true)
                     ? false : array($oid . '.' . $index => '0');
@@ -95,6 +147,10 @@ if (isset($argv[1])) {
         private $result;
         public function __construct($sql) { $this->sql = $sql; }
         public function execute($values = array()) {
+            global $metricUpdates;
+            if (strpos($this->sql, 'UPDATE OLT_STATUS_CACHE SET TEMPERATURE') !== false) {
+                $metricUpdates[] = $values;
+            }
             if (strpos($this->sql, 'SELECT PON.SLOT_ID, PON.PORT_ID') !== false) {
                 $this->result = new GraphResult(array(
                     array('SLOT_ID' => 1, 'PORT_ID' => 1),
@@ -134,6 +190,7 @@ if (isset($argv[1])) {
 
     if (strpos($scenario, 'poll-') === 0) {
         require dirname(__DIR__) . '/update_rrd.php';
+        $index = $testPonIndex;
         $base = '192.0.2.1_' . $index;
         if (($rrdUpdates[$base . '_traffic.rrd'] ?? array()) !== array('N:0:17637031')) {
             throw new RuntimeException('Traffic was not updated exactly once');
@@ -157,6 +214,64 @@ if (isset($argv[1])) {
         if (count($batched) !== $expectedRequests) {
             throw new RuntimeException('Unexpected PON counter retry requests');
         }
+        $tempFailure = in_array($scenario, array('poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing',
+            'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid'), true);
+        $temp = $portType !== 'XGSPON' ? '100' :
+            ($tempFailure ? 'U' : ($scenario === 'poll-temp-negative' ? '-5' : '42'));
+        if (($rrdUpdates['192.0.2.1_temp.rrd'] ?? array()) !== array('N:' . $temp)) {
+            throw new RuntimeException('Incorrect temperature RRD update');
+        }
+        $expectedCache = $temp === 'U' ? null : (float) $temp;
+        if (count($metricUpdates) !== 1 || $metricUpdates[0][':temperature'] !== $expectedCache) {
+            throw new RuntimeException('Incorrect cached OLT temperature');
+        }
+        $tempOid = '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848705';
+        if ($portType === 'XGSPON' && !$tempFailure && !in_array($tempOid, $snmpRequests, true)) {
+            throw new RuntimeException('Environment sensor OID was not discovered');
+        }
+        if ($scenario === 'poll-temp-missing' &&
+            in_array($tempOid, $snmpRequests, true)) {
+            throw new RuntimeException('Missing sensor was selected');
+        }
+        if ($portType === 'XGSPON' && !in_array($scenario, array('poll-temp-walk-failure', 'poll-temp-empty'), true)) {
+            $environment = $scenario === 'poll-temp-negative' ? '-5' :
+                (in_array($scenario, array('poll-temp-read-failure', 'poll-temp-invalid'), true) ? 'U' : '42');
+            if ($scenario !== 'poll-temp-missing' &&
+                ($rrdUpdates['192.0.2.1_temp_1115848705.rrd'] ?? array()) !== array('N:' . $environment)) {
+                throw new RuntimeException('Environment sensor history missing');
+            }
+            if (($rrdUpdates['192.0.2.1_temp_1115848706.rrd'] ?? array()) !== array('N:42') ||
+                ($rrdUpdates['192.0.2.1_temp_1115848707.rrd'] ?? array()) !==
+                    array('N:' . ($scenario === 'poll-temp-partial' ? 'U' : '58'))) {
+                throw new RuntimeException('Chip sensor histories missing or incorrect');
+            }
+            if (!in_array('DS:temp:GAUGE:1800:U:U', $rrdCreates['192.0.2.1_temp_1115848706.rrd'], true)) {
+                throw new RuntimeException('Sensor RRD does not accept negative temperatures');
+            }
+            if ($scenario === 'poll-temp-ambiguous' &&
+                ($rrdUpdates['192.0.2.1_temp_222.rrd'] ?? array()) !== array('N:100')) {
+                throw new RuntimeException('Multiple environment sensors were not collected');
+            }
+            if ($scenario === 'poll-temp-extra' &&
+                ($rrdUpdates['192.0.2.1_temp_333.rrd'] ?? array()) !== array('N:100')) {
+                throw new RuntimeException('Additional sensor was not collected');
+            }
+        }
+        $tempDs = $portType === 'XGSPON' ? 'DS:temp:GAUGE:1800:U:U' : 'DS:temp:GAUGE:1800:0:100';
+        if (!in_array($tempDs, $rrdCreates['192.0.2.1_temp.rrd'], true)) {
+            throw new RuntimeException('Incorrect temperature RRD bounds');
+        }
+        if (strpos($scenario, 'poll-temp-tune') === 0 || $scenario === 'poll-temp-unbounded' ||
+            $scenario === 'poll-temp-info-failure') {
+            $ready = prepare_xgspon_temperature_rrd('existing.rrd');
+            $failure = in_array($scenario, array('poll-temp-tune-failure', 'poll-temp-info-failure'), true);
+            if ($ready === $failure) { throw new RuntimeException('Incorrect temperature RRD readiness'); }
+            $expectedTunes = in_array($scenario, array('poll-temp-unbounded', 'poll-temp-info-failure'), true) ? 0 : 1;
+            if (count($rrdTunes) !== $expectedTunes || ($expectedTunes &&
+                $rrdTunes[0][1] !== array('--minimum', 'temp:U', '--maximum', 'temp:U'))) {
+                throw new RuntimeException('Incorrect temperature RRD tuning');
+            }
+        }
     } elseif (strpos($scenario, 'view-') === 0) {
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_POST = array('olt_id' => '1', 'type' => 'graphs');
@@ -166,6 +281,13 @@ if (isset($argv[1])) {
         if ($scenario === 'view-status-failure') {
             if (strpos($html, 'OLT status could not be read') === false || $rrdGraphs) {
                 throw new RuntimeException('Failed OLT status was not reported');
+            }
+            exit;
+        }
+        if ($scenario === 'view-gpon') {
+            $tempOpts = $rrdGraphs['192.0.2.1_temp.gif'] ?? array();
+            if (!preg_grep('/^DEF:temp=.*192\.0\.2\.1_temp\.rrd:temp:AVERAGE$/', $tempOpts)) {
+                throw new RuntimeException('GPON temperature graph changed');
             }
             exit;
         }
@@ -183,6 +305,54 @@ if (isset($argv[1])) {
         if ($scenario === 'view-error' &&
             (strpos($html, 'mock RRD error') === false || strpos($html, 'src="rrd/' . $ponGraph . '"') !== false)) {
             throw new RuntimeException('Failed PON graph not reported correctly');
+        }
+        if ($scenario === 'view-temp-error' &&
+            (strpos($html, 'Unable to generate temperature graph: mock RRD error') === false ||
+                strpos($html, 'src="rrd/192.0.2.1_temp.gif"') !== false)) {
+            throw new RuntimeException('Failed temperature graph not reported correctly');
+        }
+        if (in_array($scenario, array('view-temp-walk-failure', 'view-temp-empty'), true)) {
+            $error = $scenario === 'view-temp-empty' ? 'No temperature graph data available' : 'Unable to discover temperature sensors';
+            if (strpos($html, $error) === false || isset($rrdGraphs['192.0.2.1_temp.gif'])) {
+                throw new RuntimeException('Failed temperature discovery was not reported');
+            }
+        } elseif (in_array('--lower-limit=0', $rrdGraphs['192.0.2.1_temp.gif'], true)) {
+            throw new RuntimeException('Temperature graph clips negative values');
+        }
+        if (!in_array($scenario, array('view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd',
+            'view-temp-legacy-missing', 'view-temp-escape', 'view-temp-ambiguous'), true)) {
+            $tempOptions = implode("\n", $rrdGraphs['192.0.2.1_temp.gif']);
+            foreach (array('Environment (1115848705)', 'Switch Chip (1115848706)', 'PON Chip (1115848707)',
+                '192.0.2.1_temp.rrd:temp:AVERAGE', '192.0.2.1_temp_1115848706.rrd:temp:AVERAGE',
+                '192.0.2.1_temp_1115848707.rrd:temp:AVERAGE') as $expected) {
+                if (strpos($tempOptions, $expected) === false) {
+                    throw new RuntimeException('Temperature series missing: ' . $expected);
+                }
+            }
+        }
+        if ($scenario === 'view-temp-missing-rrd' &&
+            (strpos($html, 'Temperature data unavailable for PON Chip') === false ||
+                strpos(implode("\n", $rrdGraphs['192.0.2.1_temp.gif']), 'Switch Chip') === false)) {
+            throw new RuntimeException('Partial temperature graph missing or not reported');
+        }
+        if ($scenario === 'view-temp-escape' &&
+            strpos(implode("\n", $rrdGraphs['192.0.2.1_temp.gif']), 'Switch\\: Chip') === false) {
+            throw new RuntimeException('Sensor label was not escaped for RRDtool');
+        }
+        if ($scenario === 'view-temp-legacy-missing' &&
+            strpos(implode("\n", $rrdGraphs['192.0.2.1_temp.gif']), '192.0.2.1_temp_1115848705.rrd:temp:AVERAGE') === false) {
+            throw new RuntimeException('Environment graph did not use available sensor history');
+        }
+        if ($scenario === 'view-temp-ambiguous') {
+            $tempOptions = implode("\n", $rrdGraphs['192.0.2.1_temp.gif']);
+            if (strpos($tempOptions, '192.0.2.1_temp_222.rrd:temp:AVERAGE') === false ||
+                strpos($tempOptions, '192.0.2.1_temp_1115848705.rrd:temp:AVERAGE') === false) {
+                throw new RuntimeException('Multiple environment sensors not graphed independently');
+            }
+        }
+        if ($scenario === 'view-temp-extra' &&
+            strpos(implode("\n", $rrdGraphs['192.0.2.1_temp.gif']), 'Additional Sensor (333)') === false) {
+            throw new RuntimeException('Additional sensor was not graphed');
         }
         if ($scenario === 'view-no-dot3' && strpos($html, 'Unable to discover Ethernet graph ports') === false) {
             throw new RuntimeException('Failed Ethernet discovery was not reported');
@@ -210,7 +380,10 @@ if (isset($argv[1])) {
 }
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
-    'view-xgs', 'view-error', 'view-no-dot3', 'view-description-failure', 'view-status-failure',
+    'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
+    'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
+    'view-xgs', 'view-error', 'view-temp-error', 'view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd', 'view-temp-legacy-missing',
+    'view-temp-escape', 'view-temp-ambiguous', 'view-temp-extra', 'view-gpon', 'view-no-dot3', 'view-description-failure', 'view-status-failure',
     'detail-xgs', 'detail-packet-xgs', 'detail-gpon') as $scenario) {
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ' . escapeshellarg($scenario);
     passthru($command, $status);

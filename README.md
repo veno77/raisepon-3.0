@@ -176,6 +176,13 @@ IF-MIB traffic and packet counters using the PON interface index. RRD rate graph
 need at least two successful polls before traffic appears; unsupported or failed
 counter reads are logged rather than recorded as zero.
 
+For XGS-PON OLTs, temperature polling discovers and graphs all available sensors.
+The OLT summary uses the `Environment` sensor when exactly one exists; otherwise
+the summary temperature is unavailable and the poller logs the ambiguity.
+Existing temperature RRDs are tuned in place to accept temperatures outside
+0–100°C, preserving their history. New sensors accumulate their own history
+after polling starts.
+
 To receive OLT logs with rsyslog, create `/etc/rsyslog.d/raisepon.conf`:
 
 ```text
