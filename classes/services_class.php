@@ -124,18 +124,17 @@ class services {
 		if(!empty($rows)) {	
 			foreach ($rows as $row) {
 				$cust_id = $row["ID"];
-				try {
-					$conn = db_connect::getInstance();
-					$conn->db->query("UPDATE CUSTOMERS SET SERVICE = '$this->service_new_id' where ID = '$cust_id'");
-				} catch (PDOException $e) {
-					$error = "Connection Failed:" . $e->getMessage() . "\n";
-					return $error;
-				}
 				$customer_obj = new customers();
+				$customer_obj->setCustomer_id($cust_id);
 				$customer_obj->setSn($row["SN"]);
 				$customer_obj->setOlt($row["OLT"]);
 				$customer_obj->setPon_port($row["PON_PORT"]);
-				$customer_obj->get_data_customer();
+				$error = $customer_obj->get_data_customer();
+				if ($error) {
+					return $error;
+				}
+				$customer_obj->setState($customer_obj->getOld_state());
+				$customer_obj->setService($this->service_new_id);
 				$error = $customer_obj->edit_customer();
 				if ($error)
 					return $error;

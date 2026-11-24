@@ -138,6 +138,10 @@ $customers_obj = new customers();
 					}
 				?>
 			</select>
+			<?php if (null !== $customers_obj->getCustomers_id() && $customers_obj->getOld_olt() && $customers_obj->getOld_pon_port()) { ?>
+			<p class="help-block">Changing or reapplying the service deletes and recreates the ONU on the OLT, temporarily interrupting service.</p>
+			<label><input type="checkbox" name="reapply_service" value="YES"> Reapply the selected service on the OLT</label>
+			<?php } ?>
 		</div>
 	</div>
 	<div class="col-md-4">

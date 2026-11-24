@@ -36,7 +36,15 @@ if($jwt){
 				if (isset($data->sn))
 					$customer->setSn($data->sn);
 				
-				$customer->get_data_customer();
+				$error = $customer->get_data_customer();
+				if ($error) {
+					http_response_code(503);
+					echo json_encode(array("message" => "Unable to load customer."));
+					return;
+				}
+				$customer->setOlt($customer->getOld_olt());
+				$customer->setPon_port($customer->getOld_pon_port());
+				$customer->setState($customer->getOld_state());
 				
 				if (!empty($data->name))
 					$customer->setName($data->name);

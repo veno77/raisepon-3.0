@@ -87,6 +87,9 @@ $offlineReasons = array(
         </div>
         <?php } ?>
     </header>
+    <?php if (!empty($_SESSION['customer_edit_notice'])) { ?>
+    <div class="alert alert-success" role="status"><?php echo e($_SESSION['customer_edit_notice']); ?></div>
+    <?php unset($_SESSION['customer_edit_notice']); } ?>
     <?php if ($inventorySnapshots === null) { ?><div class="alert alert-warning">Unable to load ONU inventory. Check the database migrations and server logs.</div><?php } ?>
 
     <div class="rp-table-wrap">

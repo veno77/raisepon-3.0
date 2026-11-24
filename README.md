@@ -306,6 +306,15 @@ or disable any other seeded or unused accounts before exposing the service.
 4. AUTO-registered ONUs appear as unassigned until the scheduled registration job processes them.
 5. Configure xPON backups and email recipients to back up OLT startup configurations and the database.
 
+Changing an assigned ONU's service deletes and recreates it on the OLT for
+EPON, GPON and XGSPON, interrupting service. The edit form can also reapply the
+selected service if the database and OLT are already out of sync. If no service
+is selected, the ONU is recreated without supplying profile IDs. A failure
+after removal can leave it absent or partially configured; check the OLT before
+retrying.
+Reapplying a service to a disabled XGSPON ONU is blocked because the configured
+XGSPON state OID cannot safely restore its disabled state.
+
 On an ONU details page, **Check live status** queries the OLT immediately and
 displays the result and check time separately from the cached status and last
 poll. An unreachable OLT or an invalid SNMP response shows Unknown. The live

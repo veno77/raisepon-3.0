@@ -7,6 +7,7 @@ if ($user_class < "6")
 	exit();
 
 $customers_obj = new customers();
+$editError = false;
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 
@@ -32,12 +33,21 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		if (!empty($customers_obj->getCustomers_id()) && !empty($customers_obj->getName())  && !empty($customers_obj->getSn())) {
 			$error = $customers_obj->edit_customer();	
 			if (!empty($error)) {
-				echo $error;
+				$editError = true;
+				echo '<div class="alert alert-danger">' . raisepon_escape($error) . '</div>';
 			}else{
 				$output = $customers_obj->update_history("Edit Customer: SERVICE: \"" . $customers_obj->get_Service_name() . "\", AUTO: \"" . $customers_obj->getAuto() . "\", STATE: \"" . $customers_obj->getState() . "\"", $cur_user_id);
-				echo "<center><div class=\"bg-success  text-white\">Customer edited Succesfully</div></center>";
+				$notice = 'Customer edited successfully.';
+				if ($customers_obj->getService_update_status()) {
+					$notice .= ' ' . $customers_obj->getService_update_status();
+				}
+				if (isset($_POST['submit_page']) && in_array($_POST['submit_page'], array('LOAD', 'SEARCH'), true)) {
+					$_SESSION['customer_edit_notice'] = $notice;
+				}
+				echo '<div class="alert alert-success">' . raisepon_escape($notice) . '</div>';
 			}
 		} else {
+			$editError = true;
 			echo "<center><div class=\"bg-danger text-white\">ERROR: Name, ONU Model, OLT, Pon Port and SN are required fields! Or missing Customers_ID!</div></center>";
 		}
 	}
@@ -64,8 +74,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	}
 }
 
+if ($editError) {
+	echo '<p><a href="index.php">Return to ONU Workbench</a></p>';
+	exit;
+}
 
-if (isset($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){ ?>
+if (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){ ?>
 	<form id="pageforward" action="index.php" method="post">
 <?php
 	echo '<input type="hidden" name="olt_id" value="'.$customers_obj->getOld_olt().'">';
@@ -79,7 +93,7 @@ if (isset($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){ ?>
 <script type="text/javascript">
 $('#pageforward').submit();
 </script>
-<?php } elseif (isset($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){ ?>
+<?php } elseif (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){ ?>
 	<form id="pageforward" action="index.php" method="post">
 <?php
 	echo '<input type="hidden" name="name" value="'.$_POST['name'].'">';
