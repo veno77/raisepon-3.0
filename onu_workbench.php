@@ -48,7 +48,7 @@ foreach ($visibleRows as $customerRow) {
 $inventorySnapshots = $index_obj->getInventorySnapshots(array_values($oltIds));
 
 $title = $workbenchSubmit === 'LOAD'
-    ? trim($OLT_NAME . ' / ' . $PON_NAME . ' (' . $SLOT_ID . '/' . $PORT_ID . ')', ' /()')
+    ? trim($oltName . ' / ' . $ponName . ' (' . $slotId . '/' . $portId . ')')
     : ($workbenchSubmit === 'UNASSIGNED' ? 'Unassigned devices' : 'Search results');
 $gponOfflineReasons = array(
     '1' => 'Unknown (1)',
@@ -74,7 +74,6 @@ $offlineReasons = array(
     ),
 );
 ?>
-<?php if (!$isPartialRequest) { ?><div id="output"><?php } ?>
 <main class="rp-shell-content rp-results">
     <header class="rp-page-header">
         <div>
@@ -152,9 +151,9 @@ $offlineReasons = array(
                         <?php if (!empty($customerRow['PON_ID'])) { ?><a class="btn btn-default btn-sm" href="onu_details.php?id=<?php echo rawurlencode((string) $customerRow['ID']); ?>">Details</a><?php } ?>
                         <?php if ((int) $user_class >= 6) {
                             if ($workbenchSubmit === 'SEARCH') { ?>
-                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomerSearch(<?php echo js($customerRow['ID']); ?>, 'SEARCH');">Edit</button>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomerSearch(<?php echo js($customerRow['ID']); ?>, 'SEARCH', <?php echo js($index_obj->getName()); ?>, <?php echo js($index_obj->getAddress()); ?>, <?php echo js($index_obj->getEgn()); ?>, <?php echo js($index_obj->getSn()); ?>);">Edit</button>
                             <?php } else { ?>
-                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomer(<?php echo js($customerRow['ID']); ?>, 'YES', 'YES', 'YES', '<?php echo e($workbenchSubmit); ?>');">Edit</button>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomer(<?php echo js($customerRow['ID']); ?>, <?php echo js($index_obj->getOnline()); ?>, <?php echo js($index_obj->getOffline()); ?>, <?php echo js($index_obj->getPending()); ?>, '<?php echo e($workbenchSubmit); ?>');">Edit</button>
                             <?php }
                         } ?>
                     </div></td>
@@ -165,13 +164,3 @@ $offlineReasons = array(
         </table>
     </div>
 </main>
-<?php if (!$isPartialRequest) { ?></div><?php } ?>
-<?php if (!$isPartialRequest) { ?>
-<div class="modal fade" id="myModal" role="dialog" aria-labelledby="onu-modal-title" aria-modal="true">
-    <div class="modal-dialog"><div class="modal-content">
-        <div class="modal-header"><button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button><h2 class="modal-title" id="onu-modal-title">ONU</h2></div>
-        <div class="modal-body" id="modalbody"></div>
-        <div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal">Close</button></div>
-    </div></div>
-</div>
-<?php } ?>

@@ -41,7 +41,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				if ($customers_obj->getService_update_status()) {
 					$notice .= ' ' . $customers_obj->getService_update_status();
 				}
-				if (isset($_POST['submit_page']) && in_array($_POST['submit_page'], array('LOAD', 'SEARCH'), true)) {
+				if (isset($_POST['submit_page']) && in_array($_POST['submit_page'], array('LOAD', 'SEARCH', 'UNASSIGNED'), true)) {
 					$_SESSION['customer_edit_notice'] = $notice;
 				}
 				echo '<div class="alert alert-success">' . raisepon_escape($notice) . '</div>';
@@ -82,12 +82,12 @@ if ($editError) {
 if (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){ ?>
 	<form id="pageforward" action="index.php" method="post">
 <?php
-	echo '<input type="hidden" name="olt_id" value="'.$customers_obj->getOld_olt().'">';
-	echo '<input type="hidden" name="pon_id" value="'.$customers_obj->getOld_pon_port().'">';
-	echo '<input type="hidden" name="online" value="'.$_POST['online'].'">';
-	echo '<input type="hidden" name="offline" value="'.$_POST['offline'].'">';
-	echo '<input type="hidden" name="pending" value="'.$_POST['pending'].'">';
-	echo '<input type="hidden" name="SUBMIT" value="'.$_POST['submit_page'].'">';
+	echo '<input type="hidden" name="olt_id" value="'.raisepon_escape($customers_obj->getOld_olt()).'">';
+	echo '<input type="hidden" name="pon_id" value="'.raisepon_escape($customers_obj->getOld_pon_port()).'">';
+	foreach (array('online', 'offline', 'pending') as $filter) {
+		echo '<input type="hidden" name="' . $filter . '" value="' . raisepon_escape(isset($_POST[$filter]) && is_string($_POST[$filter]) ? $_POST[$filter] : '') . '">';
+	}
+	echo '<input type="hidden" name="SUBMIT" value="LOAD">';
 ?>
 </form>
 <script type="text/javascript">
@@ -96,13 +96,20 @@ $('#pageforward').submit();
 <?php } elseif (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){ ?>
 	<form id="pageforward" action="index.php" method="post">
 <?php
-	echo '<input type="hidden" name="name" value="'.$_POST['name'].'">';
-	echo '<input type="hidden" name="address" value="'.$_POST['address'].'">';
-	echo '<input type="hidden" name="egn" value="'.$_POST['egn'].'">';
-	echo '<input type="hidden" name="sn" value="'.$_POST['sn'].'">';
-	echo '<input type="hidden" name="SUBMIT" value="'.$_POST['submit_page'].'">';
+	foreach (array('name', 'address', 'egn', 'sn') as $filter) {
+		$key = 'search_' . $filter;
+		echo '<input type="hidden" name="' . $filter . '" value="' . raisepon_escape(isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '') . '">';
+	}
+	echo '<input type="hidden" name="SUBMIT" value="SEARCH">';
 ?>
 </form>
+<script type="text/javascript">
+$('#pageforward').submit();
+</script>
+<?php } elseif (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'UNASSIGNED'){ ?>
+	<form id="pageforward" action="index.php" method="post">
+		<input type="hidden" name="SUBMIT" value="UNASSIGNED">
+	</form>
 <script type="text/javascript">
 $('#pageforward').submit();
 </script>

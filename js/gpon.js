@@ -19,7 +19,7 @@ $(function() {
 				});
         });
 
-		if (!$("#load").length) {
+		if (!$("#load").length || $("#output").attr('data-server-results') === 'true') {
 			return;
 		}
 		try {
@@ -400,10 +400,10 @@ function getCustomer(customers_id, online, offline, pending, submit_page) {
 		$('#tools').dropdown();
 	});
 }
-function getCustomerSearch(customers_id, submit_page) {
+function getCustomerSearch(customers_id, submit_page, name, address, egn, sn) {
 	jQuery.ajax({
 		url: "customers_modal.php",
-		data: {customers_id: customers_id, submit_page: submit_page},
+		data: {customers_id: customers_id, submit_page: submit_page, search_name: name, search_address: address, search_egn: egn, search_sn: sn},
 		type: "POST"
 	}).done(function(data){
 		$('#modalbody').html(data);

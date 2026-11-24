@@ -34,16 +34,20 @@ $customers_obj = new customers();
 	print "<input type=\"hidden\" name=\"old_ports\" value=\"". $customers_obj->getOld_ports() ."\">";
 	print "<input type=\"hidden\" name=\"old_state\" value=\"". $customers_obj->getOld_state() ."\">";
 	if (!empty($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){
-		echo '<input type="hidden" name="online" value="'.$_POST['online'].'">';
-		echo '<input type="hidden" name="offline" value="'.$_POST['offline'].'">';
-		echo '<input type="hidden" name="pending" value="'.$_POST['pending'].'">';
-		echo '<input type="hidden" name="submit_page" value="'.$_POST['submit_page'].'">';
+		foreach (array('online', 'offline', 'pending') as $filter) {
+			$value = isset($_POST[$filter]) && is_string($_POST[$filter]) ? $_POST[$filter] : '';
+			echo '<input type="hidden" name="' . $filter . '" value="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
+		}
+		echo '<input type="hidden" name="submit_page" value="LOAD">';
 	}elseif (!empty($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){
-		echo '<input type="hidden" name="name" value="'. $customers_obj->getName() .'">';
-		echo '<input type="hidden" name="address" value="'.$customers_obj->getAddress().'">';
-		echo '<input type="hidden" name="egn" value="'.$customers_obj->getEgn().'">';
-		echo '<input type="hidden" name="sn" value="'.$customers_obj->getSn().'">';
-		echo '<input type="hidden" name="submit_page" value="'.$_POST['submit_page'].'">';
+		foreach (array('name', 'address', 'egn', 'sn') as $filter) {
+			$key = 'search_' . $filter;
+			$value = isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '';
+			echo '<input type="hidden" name="' . $key . '" value="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
+		}
+		echo '<input type="hidden" name="submit_page" value="SEARCH">';
+	}elseif (!empty($_POST['submit_page']) && $_POST['submit_page'] == 'UNASSIGNED'){
+		echo '<input type="hidden" name="submit_page" value="UNASSIGNED">';
 	}
 	if (!empty($customers_obj->getOld_onu_ip_address()))
 		print "<input type=\"hidden\" name=\"old_onu_ip_address\" value=\"". $customers_obj->getOld_onu_ip_address() ."\">"; 

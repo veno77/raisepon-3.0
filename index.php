@@ -48,10 +48,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CONFIRM_DELETE'), true)) {
+$showResults = in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CONFIRM_DELETE'), true);
+if ($isPartialRequest && $showResults) {
     require __DIR__ . '/onu_workbench.php';
     exit;
 }
+$loadResults = $index_obj->getSubmit() === 'LOAD';
+$searchResults = $index_obj->getSubmit() === 'SEARCH';
 ?>
 <?php if (!$isPartialRequest) { ?>
 <main class="rp-shell-content">
@@ -76,7 +79,8 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
                         $oltRows = array();
                     }
                     foreach ($oltRows as $oltRow) {
-                        print '<option value="' . e($oltRow['ID']) . '">' . e($oltRow['NAME']) . '</option>';
+                        $selected = $loadResults && (string) $oltRow['ID'] === (string) $index_obj->getOlt_id() ? ' selected' : '';
+                        print '<option value="' . e($oltRow['ID']) . '"' . $selected . '>' . e($oltRow['NAME']) . '</option>';
                     }
                     ?>
                 </select>
@@ -85,13 +89,29 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
                 <label for="select-pon">PON port</label>
                 <select class="form-control" id="select-pon" name="pon_id">
                     <option value="">Select PON port</option>
+                    <?php
+                    if ($loadResults && ctype_digit((string) $index_obj->getOlt_id())) {
+                        $customer = new customers();
+                        $customer->setOlt($index_obj->getOlt_id());
+                        $ponRows = $customer->get_Pon_ports();
+                        if (is_array($ponRows)) {
+                            foreach ($ponRows as $ponRow) {
+                                $selected = (string) $ponRow['ID'] === (string) $index_obj->getPon_id() ? ' selected' : '';
+                                echo '<option value="' . e($ponRow['ID']) . '"' . $selected . '>' . e($ponRow['NAME'] . ' === ' . $ponRow['SLOT_ID'] . '/' . $ponRow['PORT_ID']) . '</option>';
+                            }
+                        } else {
+                            error_log('Unable to load PON ports for workbench: ' . $ponRows);
+                            echo '<option disabled>Unable to load PON ports</option>';
+                        }
+                    }
+                    ?>
                 </select>
             </div>
             <fieldset class="rp-status-filters">
                 <legend>Status</legend>
-                <label><input type="checkbox" id="online" name="online" value="YES" checked> Online</label>
-                <label><input type="checkbox" id="offline" name="offline" value="YES" checked> Offline</label>
-                <label><input type="checkbox" id="pending" name="pending" value="YES" checked> Pending</label>
+                <label><input type="checkbox" id="online" name="online" value="YES"<?php if (!$loadResults || $index_obj->getOnline() === 'YES') echo ' checked'; ?>> Online</label>
+                <label><input type="checkbox" id="offline" name="offline" value="YES"<?php if (!$loadResults || $index_obj->getOffline() === 'YES') echo ' checked'; ?>> Offline</label>
+                <label><input type="checkbox" id="pending" name="pending" value="YES"<?php if (!$loadResults || $index_obj->getPending() === 'YES') echo ' checked'; ?>> Pending</label>
             </fieldset>
             <div class="rp-toolbar-actions">
                 <button class="btn btn-primary" type="button" onclick="LoadIndex();">Load devices</button>
@@ -103,19 +123,19 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
             <input type="hidden" name="initial" value="YES">
             <div class="form-group rp-toolbar-search">
                 <label for="search-name">Name</label>
-                <input id="search-name" type="search" name="name" class="form-control" placeholder="Subscriber name">
+                <input id="search-name" type="search" name="name" class="form-control" placeholder="Subscriber name" value="<?php echo $searchResults ? e($index_obj->getName()) : ''; ?>">
             </div>
             <div class="form-group rp-toolbar-search">
                 <label for="search-address">Address</label>
-                <input id="search-address" type="search" name="address" class="form-control" placeholder="Street or address">
+                <input id="search-address" type="search" name="address" class="form-control" placeholder="Street or address" value="<?php echo $searchResults ? e($index_obj->getAddress()) : ''; ?>">
             </div>
             <div class="form-group">
                 <label for="search-egn">EGN</label>
-                <input id="search-egn" type="search" name="egn" maxlength="10" class="form-control" placeholder="EGN">
+                <input id="search-egn" type="search" name="egn" maxlength="10" class="form-control" placeholder="EGN" value="<?php echo $searchResults ? e($index_obj->getEgn()) : ''; ?>">
             </div>
             <div class="form-group rp-toolbar-search">
                 <label for="search-sn">Serial or MAC</label>
-                <input id="search-sn" type="search" name="sn" maxlength="17" class="form-control" placeholder="Serial number / MAC">
+                <input id="search-sn" type="search" name="sn" maxlength="17" class="form-control" placeholder="Serial number / MAC" value="<?php echo $searchResults ? e($index_obj->getSn()) : ''; ?>">
             </div>
             <div class="rp-toolbar-actions">
                 <button class="btn btn-primary" type="button" onclick="SearchIndex();">Search</button>
@@ -131,7 +151,11 @@ if (in_array($index_obj->getSubmit(), array('LOAD', 'SEARCH', 'UNASSIGNED', 'CON
         </div>
     </section>
 </main>
-<section id="output" class="rp-results" aria-live="polite"></section>
+<section id="output" class="rp-results" aria-live="polite"<?php if ($showResults) echo ' data-server-results="true"'; ?>><?php
+if ($showResults) {
+    require __DIR__ . '/onu_workbench.php';
+}
+?></section>
 <div class="modal fade" id="myModal" role="dialog" aria-labelledby="onu-modal-title" aria-modal="true">
     <div class="modal-dialog"><div class="modal-content">
         <div class="modal-header"><button type="button" class="close" data-dismiss="modal" aria-label="Close">&times;</button><h2 class="modal-title" id="onu-modal-title">ONU</h2></div>
