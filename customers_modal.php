@@ -66,9 +66,6 @@ $customers_obj = new customers();
 		</div>
 	</div>
 </div>
- </section>
-<section class="rp-form-section" aria-labelledby="network-assignment-heading">
-	<h3 id="network-assignment-heading">Network assignment</h3>
 <div class="row">
 	<div class="col-md-8 col-md-offset-2">
 		<div class="form-group">
@@ -77,6 +74,9 @@ $customers_obj = new customers();
 		</div>
 	</div>
 </div>
+</section>
+<section class="rp-form-section" aria-labelledby="network-assignment-heading">
+	<h3 id="network-assignment-heading">Network assignment</h3>
 <div class="row">
 	<div class="col-md-4 col-md-offset-2">
 		<div class="form-group">
@@ -138,10 +138,6 @@ $customers_obj = new customers();
 					}
 				?>
 			</select>
-			<?php if (null !== $customers_obj->getCustomers_id() && $customers_obj->getOld_olt() && $customers_obj->getOld_pon_port()) { ?>
-			<p class="help-block">Changing or reapplying the service deletes and recreates the ONU on the OLT, temporarily interrupting service.</p>
-			<label><input type="checkbox" name="reapply_service" value="YES"> Reapply the selected service on the OLT</label>
-			<?php } ?>
 		</div>
 	</div>
 	<div class="col-md-4">
@@ -151,6 +147,16 @@ $customers_obj = new customers();
 		</div>
 	</div>
 </div>
+<?php if (null !== $customers_obj->getCustomers_id() && $customers_obj->getOld_olt() && $customers_obj->getOld_pon_port()) { ?>
+<div class="row">
+	<div class="col-md-8">
+		<div class="form-group">
+			<p class="help-block">Changing or reapplying the service deletes and recreates the ONU on the OLT, temporarily interrupting service.</p>
+			<label><input type="checkbox" name="reapply_service" value="YES"> Reapply the selected service on the OLT</label>
+		</div>
+	</div>
+</div>
+<?php } ?>
 <div class="row">
 	<div class="col-md-4 col-md-offset-2">
 		<div class="form-group">
