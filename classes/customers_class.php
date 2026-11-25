@@ -41,6 +41,7 @@ class customers {
 	private $rf_state;
 	private $repair_onu = false;
 	private $reapply_service = false;
+	private $require_olt_onu_id = false;
 	private $service_update_status = null;
 	private $db;
 
@@ -203,6 +204,66 @@ class customers {
 	}
 	function setState($state) {
 		$this->state = $state;
+	}
+	function require_olt_onu_id() {
+		$this->require_olt_onu_id = true;
+	}
+	function prepare_automatic_repair($slot, $port) {
+		$this->repair_onu = false;
+		if (!isset($this->old_pon_onu_id) || !ctype_digit((string) $this->old_pon_onu_id)
+			|| (int) $this->old_pon_onu_id < 1 || (int) $this->old_pon_onu_id > 65535) {
+			return 'The existing ONU ID is missing; reconcile the customer before retrying.';
+		}
+		try {
+			$location = $this->execute(
+				'SELECT INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS, OLT.RO, CARDS_MODEL.PON_TYPE
+				 FROM OLT JOIN PON ON PON.OLT = OLT.ID
+				 JOIN CARDS_MODEL ON CARDS_MODEL.ID = PON.CARDS_MODEL_ID
+				 WHERE OLT.ID = :olt AND PON.ID = :pon',
+				array(':olt' => $this->olt, ':pon' => $this->pon_port)
+			)->fetch(PDO::FETCH_ASSOC);
+			if (!$location) {
+				return 'The PON configuration is incomplete.';
+			}
+			$type = $location['PON_TYPE'];
+			if (!in_array($type, array('EPON', 'GPON', 'XGSPON'), true)
+				|| (int) $this->old_pon_onu_id > ($type === 'EPON' ? 64 : 128)) {
+				return 'The existing ONU ID or PON type is invalid.';
+			}
+			if ($this->execute('SELECT 1 FROM CUSTOMERS WHERE OLT = :olt AND PON_PORT = :pon AND PON_ONU_ID = :onu AND ID <> :customer',
+				array(':olt' => $this->olt, ':pon' => $this->pon_port, ':onu' => $this->old_pon_onu_id, ':customer' => $this->customers_id))->fetchColumn()) {
+				return 'The existing ONU ID is assigned to another customer.';
+			}
+			$snapshot = inventory_scan_olt($location['IP_ADDRESS'], $location['RO'], array($location['PON_TYPE']));
+			$index = $this->type2id($slot, $port, $this->old_pon_onu_id);
+			if (isset($snapshot[$location['PON_TYPE']][$index])) {
+				return 'The existing ONU ID is occupied on the OLT; reconcile it before retrying.';
+			}
+			$oids = new snmp_oid();
+			$keys = array('EPON' => 'rcEponPONPortMinOnuIndex', 'GPON' => 'rcGponPONPortMinOnuIndex', 'XGSPON' => 'gponPortMinOnuIndex');
+			$ponIndex = $type === 'XGSPON' ? $this->type3ponid($slot, $port) : $this->type2ponid($slot, $port);
+			$session = new SNMP(SNMP::VERSION_2C, $location['IP_ADDRESS'], $location['RO'], 2000000, 1);
+			try {
+				$session->valueretrieval = SNMP_VALUE_LIBRARY;
+				$session->quick_print = false;
+				$free = @$session->get($oids->get_pon_oid($keys[$type], $type) . '.' . $ponIndex);
+				if ($free === false || $session->getError()
+					|| !preg_match('/^(?:INTEGER:\\s*)?([0-9]+)$/', trim($free), $match)
+					|| (int) $match[1] !== (int) $this->old_pon_onu_id) {
+					return 'The OLT did not confirm the existing ONU ID as its next free ID.';
+				}
+			} finally {
+				$session->close();
+			}
+			$this->repair_onu = true;
+		} catch (PDOException $e) {
+			return 'Unable to load the PON configuration: ' . $e->getMessage();
+		} catch (RuntimeException $e) {
+			return 'Unable to verify the existing ONU ID: ' . $e->getMessage();
+		} catch (SNMPException $e) {
+			return 'Unable to verify the existing ONU ID: ' . $e->getMessage();
+		}
+		return null;
 	}
 	function getState_rf() {
 		return $this->state_rf;
@@ -442,7 +503,10 @@ class customers {
 			}
 		} else {
 			// FIND FREE ONU_ID
-			$pon_onu_id = $this->find_next_onu_id();
+			$pon_onu_id = $this->find_next_onu_id($this->require_olt_onu_id);
+			if (!ctype_digit((string) $pon_onu_id) && $pon_onu_id !== 'NULL') {
+				return 'Unable to allocate an ONU ID: ' . $pon_onu_id;
+			}
 		}
 		if (!empty($this->olt)) {
 			//FIND FREE IP if DEFINED IP_POOL to OLT
@@ -617,6 +681,12 @@ class customers {
 			if (!empty($error)) {
 				return $error;
 			}
+			if ($this->pon_type === 'GPON') {
+				$error = $this->set_state();
+				if (!empty($error)) {
+					return $error;
+				}
+			}
 			if ($serviceChanged) {
 				$this->service_update_status = empty($this->service)
 					? 'ONU recreated on the OLT without supplying service profiles.'
@@ -714,16 +784,15 @@ class customers {
 	function get_data_customer() {
 		$where = null;
 		if (isset($this->customers_id)) 
-			$where = "CUSTOMERS.ID='" . $this->customers_id . "'";
+			$where = array('CUSTOMERS.ID=:value', $this->customers_id);
 		elseif (isset($this->sn)) 
-			$where = "CUSTOMERS.SN='" . $this->sn . "'";
+			$where = array('CUSTOMERS.SN=:value', $this->sn);
 		if ($where === null) {
 			return null;
 		}
 		
 		try {
-			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN, PON_ONU_ID, OLT, PON_PORT, SN, IP_ADDRESS, SERVICE, AUTO, STATE, STATE_RF, SERVICE_PROFILE.PORTS from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID where " . $where);
+			$result = $this->execute("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN, PON_ONU_ID, OLT, PON_PORT, SN, IP_ADDRESS, SERVICE, AUTO, STATE, STATE_RF, SERVICE_PROFILE.PORTS from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID where " . $where[0], array(':value' => $where[1]));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -812,8 +881,7 @@ class customers {
 	function get_Pon_port($olt, $slot, $port) {
 		
 		try {
-			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT ID from PON WHERE OLT=" . $olt . " AND SLOT_ID=" . $slot . " AND PORT_ID=" . $port);
+			$result = $this->execute("SELECT PON.ID, CARDS_MODEL.PON_TYPE from PON LEFT JOIN CARDS_MODEL ON CARDS_MODEL.ID=PON.CARDS_MODEL_ID WHERE PON.OLT=:olt AND PON.SLOT_ID=:slot AND PON.PORT_ID=:port", array(':olt' => $olt, ':slot' => $slot, ':port' => $port));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -823,8 +891,7 @@ class customers {
 	}
 	function check_Auto($sn) {
 		try {
-			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT ID, AUTO from CUSTOMERS where SN = '$sn'");
+			$result = $this->execute("SELECT ID, AUTO from CUSTOMERS where SN = :sn", array(':sn' => $sn));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -832,6 +899,13 @@ class customers {
 		
 		$rows = $result->fetchAll();
 		return $rows;
+	}
+	function has_pending_not_paid($sn) {
+		try {
+			return (bool) $this->execute('SELECT 1 FROM NOT_PAID WHERE SN = :sn', array(':sn' => $sn))->fetchColumn();
+		} catch (PDOException $e) {
+			return 'Unable to check NOT_PAID: ' . $e->getMessage();
+		}
 	}
 	function get_Onu_models() {
 		try {
@@ -860,7 +934,7 @@ class customers {
 		$rows = $result->fetchAll();
 		return $rows;	
 	}
-	function get_Illegal_onus() {
+	function get_Illegal_onus($includeLoginTime = true, &$errors = null) {
 		try {
 			$conn = db_connect::getInstance();
 			$result = $conn->db->query("SELECT OLT.ID, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, MODEL, RO, OLT_MODEL.TYPE as TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID");
@@ -870,157 +944,124 @@ class customers {
 		}
 		$rows = $result->fetchAll();
 		$all_olt_illegal = array();
+		$errors = array();
 		foreach ($rows as $row) {
 			$snmp_obj = new snmp_oid();
-			snmp_set_oid_output_format(SNMP_OID_OUTPUT_NUMERIC);
-			snmp_set_quick_print(TRUE);
-			snmp_set_enum_print(TRUE);
-			snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
-			$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 100000);
-			$status = $session->get($snmp_obj->get_pon_oid("olt_status_oid", "OLT"));
-			if ($status) {
-				if (($row['TYPE'] == "EPON") || ($row['TYPE'] == "XPON")) {
-					//EPON
-					$illegal_onu_mac_address_oid = $snmp_obj->get_pon_oid("illegal_onu_mac_address_oid", "EPON");
-					$illegal_onu_login_time_oid = $snmp_obj->get_pon_oid("illegal_onu_login_time_oid", "EPON");
-					$output = @$session->walk($illegal_onu_mac_address_oid);
-					if ($output) {
-						$one_olt = array();
-						foreach ($output as $mac_oid => $mac_address) {
-							$mac_address_arr = explode(" ", $mac_address);
-							$new_mac_addr_arr = array();
-								foreach ($mac_address_arr as $mac_addr) {
-								$mac_addr = hexdec($mac_addr);
-								array_push($new_mac_addr_arr, $mac_addr);
+			$types = $row['TYPE'] === 'XPON' ? array('EPON', 'GPON') : array($row['TYPE']);
+			$session = null;
+			try {
+				$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 2000000, 1);
+				$session->valueretrieval = SNMP_VALUE_LIBRARY;
+				$session->oid_output_format = SNMP_OID_OUTPUT_NUMERIC;
+				$session->quick_print = false;
+				$status = @$session->get($snmp_obj->get_pon_oid("olt_status_oid", "OLT"));
+				if ($status === false || $session->getErrno() !== 0) {
+					throw new RuntimeException('OLT status request failed: ' . $session->getError());
+				}
+				foreach ($types as $type) {
+					if (!in_array($type, array('EPON', 'GPON', 'XGSPON'), true)) {
+						$errors[] = 'OLT ' . $row['ID'] . ': unsupported OLT type.';
+						continue;
+					}
+					$serialOid = $snmp_obj->get_pon_oid($type === 'EPON' ? 'illegal_onu_mac_address_oid' : 'illegal_onu_sn_oid', $type);
+					$timeOid = $snmp_obj->get_pon_oid('illegal_onu_login_time_oid', $type);
+					$output = @$session->walk($serialOid);
+					if ($output === false || $session->getErrno() !== 0) {
+						$errors[] = 'OLT ' . $row['ID'] . ': ' . $type . ' illegal ONU walk failed: ' . $session->getError();
+						continue;
+					}
+					$times = array();
+					$timeWalkSucceeded = false;
+					if ($includeLoginTime && $output) {
+						$timeWalk = @$session->walk($timeOid);
+						if ($timeWalk === false || $session->getErrno() !== 0) {
+							$errors[] = 'OLT ' . $row['ID'] . ': ' . $type . ' login-time walk failed: ' . $session->getError();
+						} else {
+							$timeWalkSucceeded = true;
+							foreach ($timeWalk as $key => $value) {
+								$prefix = ltrim($timeOid, '.') . '.';
+								$key = ltrim($key, '.');
+								if (strpos($key, $prefix) === 0) {
+									$times[substr($key, strlen($prefix))] = $value;
+								}
 							}
-							array_pop($new_mac_addr_arr);
-							$mac_address_bin = implode(".", $new_mac_addr_arr);
-							$search = array(" ", "\"");
-							$mac_address = str_replace($search, "", $mac_address);
-							$pon_interface = str_replace(".", "", str_replace($mac_address_bin, "", str_replace($illegal_onu_mac_address_oid, "", $mac_oid)));
-							$pon_port = bindec(substr(decbin($pon_interface), -6));
-							$slot = bindec(substr(decbin($pon_interface), 0, -6));
-							$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"]);
-							$time = str_replace($search, "", $session->get($illegal_onu_login_time_oid . "." . $pon_interface . "." . $mac_address_bin));
-							$year = hexdec(substr($time, 0, 4));
-							$month = str_pad(hexdec(substr($time, 4,2)), 2, "0", STR_PAD_LEFT);
-							$day = str_pad(hexdec(substr($time, 6,2)), 2, "0", STR_PAD_LEFT);
-							$hour = str_pad(hexdec(substr($time, 8,2)), 2, "0", STR_PAD_LEFT);
-							$minute = str_pad(hexdec(substr($time, 10,2)), 2, "0", STR_PAD_LEFT);
-							$seconds = str_pad(hexdec(substr($time, 12,2)), 2, "0", STR_PAD_LEFT);
-							$time = $year . "-" . $month . "-" . $day . "," . $hour . ":" . $minute . ":" . $seconds;
-							
-							array_push($one_olt, array($mac_address, $slot, $pon_port, $time));
 						}
-						$all_olt_illegal[$row["ID"]] = $one_olt;				
+					}
+					$missingTime = false;
+					foreach ($output as $key => $value) {
+						$prefix = ltrim($serialOid, '.') . '.';
+						$key = ltrim($key, '.');
+						if (strpos($key, $prefix) !== 0) {
+							$errors[] = 'OLT ' . $row['ID'] . ': unexpected illegal ONU OID.';
+							continue;
+						}
+						$suffix = substr($key, strlen($prefix));
+						if (!preg_match('/^([0-9]+)(?:\\.[0-9]+)+$/', $suffix, $match) || (float) $match[1] > 4294967295) {
+							$errors[] = 'OLT ' . $row['ID'] . ': invalid illegal ONU index.';
+							continue;
+						}
+						$interface = (int) $match[1];
+						if ($type === 'XGSPON') {
+							$slot = ($interface >> 21) & 31;
+							$port = ($interface >> 15) & 63;
+							$valid = $port > 0 && $this->type3ponid($slot, $port) == $interface;
+						} else {
+							$slot = $interface >> 6;
+							$port = $interface & 63;
+							$valid = $slot <= 31 && $port > 0;
+						}
+						try {
+							if (!$valid) {
+								throw new RuntimeException('invalid PON interface index');
+							}
+							$serial = inventory_snmp_identity($value, $type);
+						} catch (RuntimeException $e) {
+							$errors[] = 'OLT ' . $row['ID'] . ': ' . $e->getMessage();
+							continue;
+						}
+						if ($timeWalkSucceeded && !isset($times[$suffix])) {
+							$missingTime = true;
+						}
+						$time = isset($times[$suffix]) ? $this->illegal_onu_time($times[$suffix]) : 'N/A';
+						$all_olt_illegal[$row['ID']][] = array($serial, $slot, $port, $time, $type);
+					}
+					if ($missingTime) {
+						$errors[] = 'OLT ' . $row['ID'] . ': some ' . $type . ' illegal ONU login-time rows are unavailable.';
 					}
 				}
-				if (($row['TYPE'] == "GPON") || ($row['TYPE'] == "XPON")) {
-					//GPON
-					$illegal_onu_sn_oid = $snmp_obj->get_pon_oid("illegal_onu_sn_oid", "GPON");
-					$illegal_onu_login_time_oid = $snmp_obj->get_pon_oid("illegal_onu_login_time_oid", "GPON");
-					snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
-					snmp_set_oid_output_format(SNMP_OID_OUTPUT_NUMERIC);
-					snmp_set_quick_print(TRUE);
-					snmp_set_enum_print(TRUE);
-					$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 100000);
-					$output = @$session->walk($illegal_onu_sn_oid);
-					if ($output) {
-						$one_olt = array();
-						foreach ($output as $sn_oid => $sn_value) {
-					/*
-							$sn = preg_replace("/[^A-Za-z0-9 ]/", '', $sn_value);						
-							$sn_array = str_split($sn_value);
-
-							$new_sn_array = array();
-							foreach ($sn_array as $sn_arr) {
-								$sn_arr = ord($sn_arr);
-								array_push($new_sn_array, $sn_arr);
-							}
-					*/
-							$sn = preg_replace("/[^A-Za-z0-9 ]/", '', $sn_value);						
-							$sn_array = str_split($sn_value);
-
-							$new_sn_array = array();
-							foreach ($sn_array as $sn_arr) {
-								$sn_arr = ord($sn_arr);
-								array_push($new_sn_array, $sn_arr);
-							}
-			#	print_r($new_sn_array); exit;
-							$sn_array = implode(".", $new_sn_array);
-							$pon_interface = str_replace(".", "", str_replace($sn_array, "", str_replace($illegal_onu_sn_oid, "", $sn_oid)));
-							$pon_port = bindec(substr(decbin($pon_interface), -6));
-							$slot = bindec(substr(decbin($pon_interface), 0, -6));
-							snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
-							$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 100000);
-							//$time = $session->get($illegal_onu_login_time_oid . "." . $pon_interface . "." . $sn_array);
-							$search = array(" ", "\"");
-							$time = str_replace($search, "", $session->get($illegal_onu_login_time_oid . "." . $pon_interface . "." . $sn_array));
-							$year = hexdec(substr($time, 0, 4));
-							$month = str_pad(hexdec(substr($time, 4,2)), 2, "0", STR_PAD_LEFT);
-							$day = str_pad(hexdec(substr($time, 6,2)), 2, "0", STR_PAD_LEFT);
-							$hour = str_pad(hexdec(substr($time, 8,2)), 2, "0", STR_PAD_LEFT);
-							$minute = str_pad(hexdec(substr($time, 10,2)), 2, "0", STR_PAD_LEFT);
-							$seconds = str_pad(hexdec(substr($time, 12,2)), 2, "0", STR_PAD_LEFT);
-							$time = $year . "-" . $month . "-" . $day . "," . $hour . ":" . $minute . ":" . $seconds;
-							array_push($one_olt, array($sn, $slot, $pon_port, $time));
-						}
-						$all_olt_illegal[$row["ID"]] = $one_olt;				
-					}
+			} catch (RuntimeException $e) {
+				$errors[] = 'OLT ' . $row['ID'] . ': ' . $e->getMessage();
+			} catch (SNMPException $e) {
+				$errors[] = 'OLT ' . $row['ID'] . ': SNMP scan failed: ' . $e->getMessage();
+			} finally {
+				if ($session !== null) {
+					$session->close();
 				}
-				if ($row['TYPE'] == "XGSPON") {
-					//XGSPON
-					$illegal_onu_sn_oid = $snmp_obj->get_pon_oid("illegal_onu_sn_oid", "XGSPON");
-					$illegal_onu_login_time_oid = $snmp_obj->get_pon_oid("illegal_onu_login_time_oid", "XGSPON");
-					snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
-					snmp_set_oid_output_format(SNMP_OID_OUTPUT_NUMERIC);
-					snmp_set_quick_print(TRUE);
-					snmp_set_enum_print(TRUE);
-					$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 100000);
-					$output = @$session->walk($illegal_onu_sn_oid);
-					
-					if ($output) {
-						$one_olt = array();
-						foreach ($output as $sn_oid => $sn_value) {
-				
-							$sn = preg_replace("/[^A-Za-z0-9 ]/", '', $sn_value);						
-							$sn_array = str_split($sn_value);
-
-							$new_sn_array = array();
-							foreach ($sn_array as $sn_arr) {
-								$sn_arr = ord($sn_arr);
-								array_push($new_sn_array, $sn_arr);
-							}
-			#	print_r($new_sn_array); exit;
-							$sn_array = implode(".", $new_sn_array);
-							$pon_interface = str_replace(".", "", str_replace($sn_array, "", str_replace($illegal_onu_sn_oid, "", $sn_oid)));
-			#echo $pon_interface ; exit;
-							$pon_port = bindec(substr(decbin($pon_interface), -21, 6));
-							$slot = bindec(substr(decbin($pon_interface), -26, 5));
-							snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
-							$session = new SNMP(SNMP::VERSION_2C, $row["IP_ADDRESS"], $row["RO"], 100000);
-							//$time = $session->get($illegal_onu_login_time_oid . "." . $pon_interface . "." . $sn_array);
-							$search = array(" ", "\"");
-							$time = str_replace($search, "", $session->get($illegal_onu_login_time_oid . "." . $pon_interface . "." . $sn_array));
-							$year = hexdec(substr($time, 0, 4));
-							$month = str_pad(hexdec(substr($time, 4,2)), 2, "0", STR_PAD_LEFT);
-							$day = str_pad(hexdec(substr($time, 6,2)), 2, "0", STR_PAD_LEFT);
-							$hour = str_pad(hexdec(substr($time, 8,2)), 2, "0", STR_PAD_LEFT);
-							$minute = str_pad(hexdec(substr($time, 10,2)), 2, "0", STR_PAD_LEFT);
-							$seconds = str_pad(hexdec(substr($time, 12,2)), 2, "0", STR_PAD_LEFT);
-							$time = $year . "-" . $month . "-" . $day . "," . $hour . ":" . $minute . ":" . $seconds;
-							array_push($one_olt, array($sn, $slot, $pon_port, $time));
-						}
-						$all_olt_illegal[$row["ID"]] = $one_olt;				
-					}
-					
-				}
-			}	
+			}
 		}
-		
+		foreach ($errors as $error) {
+			error_log('Illegal ONU scan: ' . $error);
+		}
 		return $all_olt_illegal;
-
-		
+	}
+	private function illegal_onu_time($value) {
+		if (!is_string($value) || !preg_match('/^Hex-STRING:\\s*([0-9a-f\\s]+)$/i', trim($value), $match)) {
+			return 'N/A';
+		}
+		$hex = preg_replace('/\\s+/', '', $match[1]);
+		if (strlen($hex) < 14) {
+			return 'N/A';
+		}
+		$year = hexdec(substr($hex, 0, 4));
+		$month = hexdec(substr($hex, 4, 2));
+		$day = hexdec(substr($hex, 6, 2));
+		$hour = hexdec(substr($hex, 8, 2));
+		$minute = hexdec(substr($hex, 10, 2));
+		$second = hexdec(substr($hex, 12, 2));
+		if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
+			return 'N/A';
+		}
+		return sprintf('%04d-%02d-%02d,%02d:%02d:%02d', $year, $month, $day, $hour, $minute, $second);
 	}
 	function get_Service() {
 		try {
@@ -1557,40 +1598,59 @@ class customers {
 	}
 	function not_paid() {
 		try {
-			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT ID, SN from NOT_PAID");
+			$rows = $this->execute("SELECT ID, SN from NOT_PAID")->fetchAll();
 		} catch (PDOException $e) {
-			echo "Connection Failed:" . $e->getMessage() . "\n";
-			exit;
+			return array('Unable to read NOT_PAID: ' . $e->getMessage());
 		}
-		$rows = $result->fetchAll();
-		foreach ($rows as $row) { 
-			$this->sn = $row["SN"];
-			try {
-				$conn = db_connect::getInstance();
-				$result = $conn->db->query("UPDATE CUSTOMERS SET STATE = 'NO', AUTO = 'YES' where CUSTOMERS.SN = '$this->sn'");
-			} catch (PDOException $e) {
-				echo "Connection Failed:" . $e->getMessage() . "\n";
-				exit;
-			}	
-			$this->get_data_customer();
-
-			$error = $this->edit_customer();
-		
-			if($error) {
-				echo $error;
-				exit;
+		$errors = array();
+		foreach ($rows as $row) {
+			$customer = new customers();
+			$matches = $customer->check_Auto($row['SN']);
+			if (!is_array($matches) || count($matches) !== 1) {
+				$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': expected one customer' . (is_string($matches) ? ': ' . $matches : '.');
+				continue;
 			}
+			$customer->setCustomer_id($matches[0]['ID']);
+			$error = $customer->get_data_customer();
+			if ($error || strcasecmp((string) $customer->getSn(), (string) $row['SN']) !== 0) {
+				$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': ' . ($error ?: 'customer not found.');
+				continue;
+			}
+			$customer->setState('NO');
 			try {
-				$conn = db_connect::getInstance();
-				$result = $conn->db->query("DELETE FROM NOT_PAID where SN='$this->sn'");
+				if ($customer->getOld_olt() || $customer->getOld_pon_port()) {
+					if (!$customer->getOld_olt() || !$customer->getOld_pon_port() || $customer->getOld_pon_onu_id() === null) {
+						$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': ONU location is incomplete.';
+						continue;
+					}
+					$location = $this->execute('SELECT CARDS_MODEL.PON_TYPE FROM PON JOIN CARDS_MODEL ON CARDS_MODEL.ID = PON.CARDS_MODEL_ID WHERE PON.ID = :pon AND PON.OLT = :olt',
+						array(':pon' => $customer->getOld_pon_port(), ':olt' => $customer->getOld_olt()))->fetch(PDO::FETCH_ASSOC);
+					if (!$location || !in_array($location['PON_TYPE'], array('EPON', 'GPON'), true)) {
+						$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': cannot safely disable this PON type.';
+						continue;
+					}
+					$error = $customer->set_state();
+					if ($error) {
+						$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': ' . $error;
+						continue;
+					}
+				}
+				$this->db->beginTransaction();
+				$this->execute("UPDATE CUSTOMERS SET STATE = 'NO', AUTO = 'YES' WHERE ID = :id", array(':id' => $customer->getCustomers_id()));
+				$this->execute('DELETE FROM NOT_PAID WHERE ID = :id', array(':id' => $row['ID']));
+				$this->db->commit();
 			} catch (PDOException $e) {
-				echo "Connection Failed:" . $e->getMessage() . "\n";
-				exit;
-			}	
-		}	
+				if ($this->db->inTransaction()) {
+					$this->db->rollBack();
+				}
+				$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': database update failed: ' . $e->getMessage();
+			} catch (SNMPException $e) {
+				$errors[] = 'NOT_PAID entry ' . $row['ID'] . ': SNMP state update failed: ' . $e->getMessage();
+			}
+		}
+		return $errors;
 	}
-	function find_next_onu_id() {
+	function find_next_onu_id($requireOlt = false) {
 		// FIND FREE ONU_ID
 		if (isset($this->olt) && isset($this->pon_port)) {
 			try {
@@ -1602,10 +1662,15 @@ class customers {
 			}
 			while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$this->pon_type = $row["PON_TYPE"];
+				$pon_olt = $row["OLT"];
 				$this->olt_ip_address = $row["IP_ADDRESS"];
 				$olt_rw = $row["RW"];
 				$slot_id = $row["SLOT_ID"];
 				$port_id = $row["PORT_ID"];
+			}
+			if ($requireOlt && (!isset($pon_olt, $slot_id, $port_id, $olt_rw, $this->olt_ip_address)
+				|| (string) $pon_olt !== (string) $this->olt)) {
+				return 'PON or OLT configuration is invalid.';
 			}
 			
 			try {
@@ -1635,8 +1700,28 @@ class customers {
 				$arr1 = range(1,128);
 				$PONPortMinOnuIndex = $snmp_obj->get_pon_oid("gponPortMinOnuIndex", $this->pon_type) . "." . $pon_index;
 			}
+			if ($requireOlt && (!isset($PONPortMinOnuIndex, $pon_olt) || (string) $pon_olt !== (string) $this->olt)) {
+				return 'PON or OLT configuration is invalid.';
+			}
+			if ($requireOlt) {
+				$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $olt_rw, 2000000, 1);
+				try {
+					$snmp_port_min_onu_index = @$session->get($PONPortMinOnuIndex);
+					$snmpError = $session->getError();
+				} finally {
+					$session->close();
+				}
+				if ($snmp_port_min_onu_index === false || $snmpError
+					|| !preg_match('/^(?:INTEGER:\\s*)?([0-9]+)$/', trim($snmp_port_min_onu_index), $match)
+					|| !in_array((int) $match[1], $arr1, true)
+					|| in_array((string) (int) $match[1], array_map('strval', $arr2), true)) {
+					return 'The OLT did not provide an available ONU ID' . ($snmpError ? ': ' . $snmpError : '.');
+				}
+				return (int) $match[1];
+			}
 			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $olt_rw);
-			$snmp_port_min_onu_index = $session->get($PONPortMinOnuIndex); 
+			$snmp_port_min_onu_index = $session->get($PONPortMinOnuIndex);
+			$session->close();
 			if(!empty($snmp_port_min_onu_index)){
 				$pon_onu_id = str_replace("INTEGER: ", "", $snmp_port_min_onu_index);
 			}else{

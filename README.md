@@ -170,6 +170,18 @@ sudo chmod 600 /etc/cron.d/raisepon
 
 Cron reloads `/etc/cron.d` automatically. Check job output in `/var/log/raisepon/` and scheduler messages with `sudo journalctl -u cron`. `update_rrd.php` refreshes OLT/ONU status and optical-power caches; status remains unknown until its first successful poll.
 `update_data.php` synchronizes ONUs configured on the OLT with Raisepon.
+`update_auto.php` logs scan, mapping, and provisioning failures and exits nonzero
+if any occur. An unreachable OLT cannot be scanned; check its SNMP connectivity
+and community. Failed `NOT_PAID` entries remain queued; XGS-PON disable requests
+remain queued because the configured state OID cannot safely disable them.
+Disabled XGS-PON ONUs are not provisioned automatically because their disabled
+state cannot be restored safely with that OID. Same-location repairs require a
+successful nonempty OLT inventory scan and the OLT to report the saved ONU ID
+as its next free ID.
+After a provisioning error, reconcile the OLT and database before retrying,
+as an ONU or its database assignment may have been partially changed.
+Illegal ONU login times that are unavailable or zero-filled are shown as `N/A`;
+the automatic job does not request login times.
 
 The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
 IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs
