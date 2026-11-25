@@ -967,8 +967,32 @@ class customers {
 					$timeOid = $snmp_obj->get_pon_oid('illegal_onu_login_time_oid', $type);
 					$output = @$session->walk($serialOid);
 					if ($output === false || $session->getErrno() !== 0) {
-						$errors[] = 'OLT ' . $row['ID'] . ': ' . $type . ' illegal ONU walk failed: ' . $session->getError();
-						continue;
+						$walkError = $session->getError();
+						$emptyColumnError = "/^Error in packet at '\\.?" . preg_quote(ltrim($serialOid, '.'), '/') . "': No Such Instance currently exists at this OID$/";
+						if ($type === 'XGSPON' && preg_match($emptyColumnError, $walkError)) {
+							// PHP's walk falls back to GET on an empty subtree; confirm with GETNEXT.
+							$next = @$session->getnext(array($serialOid));
+							if (is_array($next) && count($next) === 1 && $session->getErrno() === 0) {
+								$nextOid = ltrim((string) key($next), '.');
+								if ($this->oid_is_after($nextOid, ltrim($serialOid, '.'))) {
+									if (strpos($nextOid, ltrim($serialOid, '.') . '.') !== 0) {
+										continue;
+									}
+									$output = @$session->walk($serialOid);
+									if ($output !== false && $session->getErrno() === 0) {
+										$walkError = null;
+									} else {
+										$walkError = 'retry failed: ' . ($session->getError() ?: 'No successful response.');
+									}
+								}
+							} else {
+								$walkError .= '; GETNEXT verification failed: ' . ($session->getError() ?: 'Invalid response.');
+							}
+						}
+						if ($walkError !== null) {
+							$errors[] = 'OLT ' . $row['ID'] . ': ' . $type . ' illegal ONU walk failed: ' . $walkError;
+							continue;
+						}
 					}
 					$times = array();
 					$timeWalkSucceeded = false;
@@ -1043,6 +1067,31 @@ class customers {
 			error_log('Illegal ONU scan: ' . $error);
 		}
 		return $all_olt_illegal;
+	}
+	private function oid_is_after($candidate, $root) {
+		if (!preg_match('/^[0-9]+(?:\\.[0-9]+)+$/D', $candidate)) {
+			return false;
+		}
+		$left = explode('.', $candidate);
+		$right = explode('.', $root);
+		foreach ($left as $arc) {
+			$arc = ltrim($arc, '0');
+			if (strlen($arc) > 10 || (strlen($arc) === 10 && strcmp($arc, '4294967295') > 0)) {
+				return false;
+			}
+		}
+		for ($i = 0; $i < count($left) && $i < count($right); $i++) {
+			$a = ltrim($left[$i], '0');
+			$b = ltrim($right[$i], '0');
+			if (strlen($a) !== strlen($b)) {
+				return strlen($a) > strlen($b);
+			}
+			$comparison = strcmp($a, $b);
+			if ($comparison !== 0) {
+				return $comparison > 0;
+			}
+		}
+		return count($left) > count($right);
 	}
 	private function illegal_onu_time($value) {
 		if (!is_string($value) || !preg_match('/^Hex-STRING:\\s*([0-9a-f\\s]+)$/i', trim($value), $match)) {

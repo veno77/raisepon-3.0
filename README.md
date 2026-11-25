@@ -182,6 +182,8 @@ After a provisioning error, reconcile the OLT and database before retrying,
 as an ONU or its database assignment may have been partially changed.
 Illegal ONU login times that are unavailable or zero-filled are shown as `N/A`;
 the automatic job does not request login times.
+For XGS-PON, an empty illegal-ONU column is confirmed with SNMP GETNEXT before
+being treated as empty; failed or ambiguous verification is still logged.
 
 The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
 IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs

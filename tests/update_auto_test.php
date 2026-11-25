@@ -26,9 +26,19 @@ class SNMP {
     }
     public function walk($oid) {
         $GLOBALS['walked'][] = $oid;
+        if (!empty($GLOBALS['walk_responses'][$oid])) {
+            $response = array_shift($GLOBALS['walk_responses'][$oid]);
+            $this->error = $response['error'];
+            return $response['result'];
+        }
         if (!array_key_exists($oid, $GLOBALS['walks'])) { $this->error = 'walk failed'; return false; }
         $this->error = '';
         return $GLOBALS['walks'][$oid];
+    }
+    public function getnext($oids) {
+        $GLOBALS['next_requests'][] = $oids;
+        $this->error = $GLOBALS['next_error'];
+        return $GLOBALS['next_response'];
     }
     public function getErrno() { return $this->error === '' ? 0 : 1; }
     public function getError() { return $this->error; }
@@ -154,12 +164,18 @@ $walks = array(
     $gsn => array(".$gsn.67.1.2" => 'STRING: "RCMG87654321"'),
 );
 $gets = $walked = $sets = array();
+$walk_responses = $next_requests = array();
+$next_response = false;
+$next_error = '';
 $closed = 0;
 $fail_set = false;
 $mode = isset($argv[1]) ? $argv[1] : '';
-if (in_array($mode, array('--missing-pon', '--success', '--no-free-id', '--provision-fail', '--disabled-xgs'), true)) {
+if (in_array($mode, array('--missing-pon', '--success', '--no-free-id', '--provision-fail', '--disabled-xgs', '--empty-xgs'), true)) {
     $db->olts = array(array('ID' => 1, 'IP_ADDRESS' => 'mock', 'RO' => 'mock', 'TYPE' => 'XGSPON'));
-    if ($mode !== '--missing-pon') {
+    if ($mode === '--empty-xgs') {
+        $walk_responses[$xsn] = array(array('result' => false, 'error' => "Error in packet at '.$xsn': No Such Instance currently exists at this OID"));
+        $next_response = array('.1.3.6.1.4.1.8886.2.3233.3.2.4.1.1.2686484481' => 'Gauge32: 2686484481');
+    } elseif ($mode !== '--missing-pon') {
         $db->customers = array(array('ID' => 10, 'NAME' => 'Test', 'ADDRESS' => 'A', 'EGN' => null,
             'PON_ONU_ID' => null, 'OLT' => null, 'PON_PORT' => null, 'SN' => 'RCMG12345678',
             'IP_ADDRESS' => null, 'SERVICE' => 1, 'AUTO' => 'YES', 'STATE' => $mode === '--disabled-xgs' ? 'NO' : 'YES', 'STATE_RF' => null, 'PORTS' => 1));
@@ -202,6 +218,32 @@ check_auto($rows[1][0][3] === 'N/A' && count($errors) === 1, 'Missing login row 
 unset($walks[$xtime]);
 $rows = $customer->get_Illegal_onus(true, $errors);
 check_auto($rows[1][0][3] === 'N/A' && count($errors) === 1, 'Missing login column hid error or lost ONU');
+$emptyError = "Error in packet at '.$xsn': No Such Instance currently exists at this OID";
+$emptyWalk = array('result' => false, 'error' => $emptyError);
+$walk_responses[$xsn] = array($emptyWalk);
+$next_response = array('.1.3.6.1.4.1.8886.2.3233.3.2.4.1.1.2686484481' => 'Gauge32: 2686484481');
+$next_error = '';
+$rows = $customer->get_Illegal_onus(false, $errors);
+check_auto(!$rows && !$errors && end($next_requests) === array($xsn), 'Confirmed empty XGS-PON column was reported as a failure');
+$walk_responses[$xsn] = array($emptyWalk, array('result' => $walks[$xsn], 'error' => ''));
+$next_response = array(".$xsn.$suffix" => 'STRING: "RCMG12345678"');
+$rows = $customer->get_Illegal_onus(false, $errors);
+check_auto(count($rows[1]) === 1 && !$errors, 'A row appearing after the first walk was not retried');
+foreach (array(false, array(".$xsn" => 'INTEGER: 1'), array('.1.3.6.1.4.1.8886.2.3233.3.2.2.1.1' => 'INTEGER: 1'),
+    array('.1.3.6.1.4294967296' => 'INTEGER: 1'), array('invalid' => 'INTEGER: 1')) as $badNext) {
+    $walk_responses[$xsn] = array($emptyWalk);
+    $next_response = $badNext;
+    $next_error = $badNext === false ? 'GETNEXT timeout' : '';
+    $rows = $customer->get_Illegal_onus(false, $errors);
+    check_auto(!$rows && count($errors) === 1 && strpos($errors[0], 'No Such Instance') !== false, 'Ambiguous GETNEXT was treated as an empty table');
+}
+$walk_responses[$xsn] = array(array('result' => false, 'error' => 'walk timeout'));
+$requestCount = count($next_requests);
+$rows = $customer->get_Illegal_onus(false, $errors);
+check_auto(count($errors) === 1 && strpos($errors[0], 'walk timeout') !== false && count($next_requests) === $requestCount, 'Unrelated walk error was hidden');
+$walk_responses[$xsn] = array(array('result' => false, 'error' => "Error in packet at '.$xsn': No Such Object available on this agent at this OID"));
+$rows = $customer->get_Illegal_onus(false, $errors);
+check_auto(count($errors) === 1 && count($next_requests) === $requestCount, 'Unsupported column was treated as empty');
 $db->olts = array(array('ID' => 2, 'IP_ADDRESS' => 'mock', 'RO' => 'mock', 'TYPE' => 'XPON'));
 unset($walks[$esn]);
 $rows = $customer->get_Illegal_onus(false, $errors);
@@ -256,6 +298,14 @@ fclose($pipes[1]);
 fclose($pipes[2]);
 $exitCode = proc_close($process);
 check_auto($exitCode === 1 && strpos($output, 'NO_CHANGES') !== false && strpos($stderr, 'expected one PON mapping') !== false, 'Missing PON mapping was not blocked and reported');
+$process = proc_open(array(PHP_BINARY, __FILE__, '--empty-xgs'), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+check_auto(is_resource($process), 'Unable to launch empty-table job test');
+$output = stream_get_contents($pipes[1]);
+$stderr = stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+$exitCode = proc_close($process);
+check_auto($exitCode === 0 && strpos($output, 'NO_CHANGES') !== false && strpos($stderr, 'Illegal ONU scan') === false, 'Confirmed empty table caused the job to fail');
 $process = proc_open(array(PHP_BINARY, __FILE__, '--success'), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
 check_auto(is_resource($process), 'Unable to launch successful automatic job test');
 $output = stream_get_contents($pipes[1]);
