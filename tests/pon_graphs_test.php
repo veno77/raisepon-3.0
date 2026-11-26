@@ -2,8 +2,10 @@
 // Run with: php tests/pon_graphs_test.php
 if (isset($argv[1])) {
     $scenario = $argv[1];
-    $portType = $scenario === 'poll-epon' ? 'EPON' :
-        (in_array($scenario, array('poll-gpon', 'detail-gpon', 'view-gpon'), true) ? 'GPON' : 'XGSPON');
+    $isOnu = strpos($scenario, 'poll-onu-') === 0;
+    $portType = in_array($scenario, array('poll-epon', 'poll-onu-epon'), true) ? 'EPON' :
+        (($isOnu && $scenario !== 'poll-onu-xgs') ||
+        in_array($scenario, array('poll-gpon', 'detail-gpon', 'view-gpon'), true) ? 'GPON' : 'XGSPON');
     $index = $portType === 'XGSPON' ? '2686484481' : '65';
     $testPonIndex = $index;
     $rrdUpdates = array();
@@ -64,11 +66,22 @@ if (isset($argv[1])) {
         const VERSION_1 = 1;
         const VERSION_2C = 2;
         public $valueretrieval, $oid_output_format, $quick_print, $enum_print;
+        private $error = '';
         public function __construct(...$args) {}
+        public function getError() { return $this->error; }
         public function get($oids) {
-            global $index, $scenario, $snmpRequests;
+            global $index, $scenario, $snmpRequests, $isOnu;
             $snmpRequests[] = $oids;
             if (!is_array($oids)) {
+                if ($isOnu && (strpos($oids, '1.3.6.1.4.1.8886.18.3.1.3.1.1.17.') === 0 ||
+                    strpos($oids, '1.3.6.1.4.1.8886.18.2.1.3.1.1.8.') === 0 ||
+                    strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.3.2.1.17.') === 0)) {
+                    if ($scenario === 'poll-onu-status-fail') {
+                        $this->error = 'Mock timeout';
+                        return false;
+                    }
+                    return '1';
+                }
                 if ($scenario === 'view-status-failure' && $oids === '1.3.6.1.4.1.8886.2.1.1.21.0') {
                     return false;
                 }
@@ -86,6 +99,31 @@ if (isset($argv[1])) {
                     return strpos($oids, $index) !== false ? 'gpon-olt-1/0/1' : 'uplink';
                 }
                 return '100';
+            }
+            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.1.3.3.1.1.') === 0 ||
+                strpos($oids[0], '1.3.6.1.2.1.155.1.4.1.5.1.2.') === 0 ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.3.4.1.1.') === 0)) {
+                if ($scenario === 'poll-onu-power-fail') {
+                    $this->error = 'Mock timeout';
+                    return false;
+                }
+                $result = array('.' . $oids[1] => '15000', '.' . $oids[0] => '-200');
+                if (isset($oids[2]) && $scenario !== 'poll-onu-rf-missing') {
+                    $result['.' . $oids[2]] = '55';
+                }
+                return $result;
+            }
+            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0)) {
+                if ($scenario === 'poll-onu-counters-fail') {
+                    $this->error = 'Mock timeout';
+                    return false;
+                }
+                if ($scenario === 'poll-onu-partial') {
+                    return array('.' . $oids[3] => '888', '.' . $oids[0] => '123',
+                        '.1.3.6.1.4.1.9999.1' => '999', '.' . $oids[2] => '777');
+                }
+                return array('.' . $oids[1] => '456', '.' . $oids[0] => '123');
             }
             $values = array('6' => '0', '10' => '17637031', '7' => '0', '11' => '115',
                 '9' => '0', '13' => '73949', '8' => '0', '12' => '47404');
@@ -166,7 +204,7 @@ if (isset($argv[1])) {
         public function commit() { return true; }
         public function prepare($sql) { return new GraphStatement($sql); }
         public function query($sql) {
-            global $portType;
+            global $portType, $scenario, $isOnu;
             if (strpos($sql, 'GET_LOCK') !== false || strpos($sql, 'RELEASE_LOCK') !== false) {
                 return new GraphResult(array(array('1')));
             }
@@ -177,6 +215,15 @@ if (isset($argv[1])) {
             if (strpos($sql, 'SELECT OLT.ID, OLT.NAME') !== false) {
                 return new GraphResult(array(array('ID' => 1, 'OLT_NAME' => 'Test OLT',
                     'IP_ADDRESS' => '192.0.2.1', 'TYPE' => $portType, 'RO' => 'mock', 'RW' => 'mock')));
+            }
+            if ($isOnu && strpos($sql, 'SELECT CUSTOMERS.ID as ID') !== false) {
+                return new GraphResult(array(array(
+                    'ID' => 10, 'SN' => 'TESTONU', 'PORTS' => $scenario === 'poll-onu-partial' ? 2 : 1,
+                    'HGU' => $scenario === 'poll-onu-hgu' ? 'Yes' : 'No',
+                    'RF' => $scenario === 'poll-onu-rf-missing' ? 'Yes' : 'No',
+                    'IP_ADDRESS' => '192.0.2.1', 'RO' => 'mock', 'PON_TYPE' => $portType,
+                    'SLOT_ID' => 1, 'PORT_ID' => 1, 'PON_ONU_ID' => $scenario === 'poll-onu-low' ? 10 : 100,
+                )));
             }
             return new GraphResult(array());
         }
@@ -203,14 +250,53 @@ if (isset($argv[1])) {
         if ($unicast !== ($scenario === 'poll-invalid' ? array() : array('N:0:115'))) {
             throw new RuntimeException('Invalid or missing unicast counter handling');
         }
-        $batched = array_values(array_filter($snmpRequests, 'is_array'));
+        if ($isOnu) {
+            $ethernetRequests = array_values(array_filter($snmpRequests, function ($request) {
+                return is_array($request) &&
+                    (strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+                     strpos($request[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0);
+            }));
+            if (in_array($scenario, array('poll-onu-status-fail', 'poll-onu-hgu'), true)) {
+                if ($ethernetRequests) { throw new RuntimeException('Unexpected ONU Ethernet poll'); }
+            } else {
+                $onuIndex = $scenario === 'poll-onu-low' ? '10110001' :
+                    ($scenario === 'poll-onu-epon' ? '10200001' :
+                    ($scenario === 'poll-onu-xgs' ? '1090806785' : '815406369'));
+                $inOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.' :
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.';
+                $outOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.23.' :
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.15.';
+                if (count($ethernetRequests) !== 1 ||
+                    $ethernetRequests[0][0] !== $inOid . $onuIndex ||
+                    $ethernetRequests[0][1] !== $outOid . $onuIndex) {
+                    throw new RuntimeException('Incorrect ONU Ethernet index');
+                }
+                $first = $scenario === 'poll-onu-partial' ? 'N:123:U' :
+                    ($scenario === 'poll-onu-counters-fail' ? 'N:U:U' : 'N:123:456');
+                if (($rrdUpdates['TESTONU_1.rrd'] ?? array()) !== array($first)) {
+                    throw new RuntimeException('Incorrect ONU Ethernet counters');
+                }
+                if ($scenario === 'poll-onu-partial' &&
+                    ($ethernetRequests[0][2] !== '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.815406370' ||
+                     ($rrdUpdates['TESTONU_2.rrd'] ?? array()) !== array('N:777:888'))) {
+                    throw new RuntimeException('Incorrect second ONU Ethernet port');
+                }
+                $power = $rrdUpdates['TESTONU_power.rrd'] ?? array();
+                $recvPower = $scenario === 'poll-onu-epon' ? '1.76' : '0';
+                $expectedPower = $scenario === 'poll-onu-power-fail' ? array() :
+                    array('N:' . $recvPower . ':-20:' . ($scenario === 'poll-onu-rf-missing' ? 'U' : '0'));
+                if ($power !== $expectedPower) { throw new RuntimeException('Incorrect ONU power update'); }
+            }
+        }
+        $batched = array_values(array_filter($snmpRequests, function ($request) {
+            return is_array($request) && strpos($request[0], '1.3.6.1.2.1.31.1.1.1.') === 0;
+        }));
         if (count($batched[0]) !== 8 ||
             $batched[0][0] !== '1.3.6.1.2.1.31.1.1.1.6.' . $index ||
             $batched[0][7] !== '1.3.6.1.2.1.31.1.1.1.12.' . $index) {
             throw new RuntimeException('Incorrect PON counter request');
         }
-        $expectedRequests = $scenario === 'poll-short-walk' ? 5 :
-            ($scenario === 'poll-short' ? 4 : ($scenario === 'poll-invalid' ? 2 : 1));
+        $expectedRequests = in_array($scenario, array('poll-short-walk', 'poll-short', 'poll-invalid'), true) ? 2 : 1;
         if (count($batched) !== $expectedRequests) {
             throw new RuntimeException('Unexpected PON counter retry requests');
         }
@@ -380,6 +466,8 @@ if (isset($argv[1])) {
 }
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
+    'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
+    'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
     'view-xgs', 'view-error', 'view-temp-error', 'view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd', 'view-temp-legacy-missing',

@@ -235,7 +235,8 @@ bash /var/www/html/raisepon-3.0/migrations/migrate.sh -h DB_HOST -u DB_USER -p D
 ```
 
 The runner passes its arguments to `mysql` and applies the SQL files in filename
-order. Use `-p` to prompt for the password; do not pass `--force`. If a migration
+order. It requires Bash, including when invoked with `sh`. Use `-p` to prompt
+for the password; do not pass `--force`. If a migration
 fails, the runner stops, but earlier schema changes may already be applied.
 Resolve the error before rerunning it.
 

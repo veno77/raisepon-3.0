@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+if [ -z "${BASH_VERSION:-}" ]; then
+    if ! command -v bash >/dev/null 2>&1; then
+        echo "Error: bash is required to run migrations." >&2
+        exit 1
+    fi
+    exec bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then

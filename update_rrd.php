@@ -83,7 +83,7 @@ function snmp_get_safe($ip, $community, $oid) {
     $value = @$session->get($oid);
 
     if ($value === false) {
-        error_log("SNMP get failed for $ip oid=$oid");
+        error_log("SNMP get failed for $ip oid=$oid: " . ($session->getError() ?: 'No successful response.'));
     }
 
     return $value;
@@ -94,12 +94,29 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     $session = new_snmp_session($ip, $community);
     $values = @$session->get($oids);
 
-    if (!is_array($values) || count($values) !== count($oids)) {
-        error_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(",", $oids));
-        return array_fill(0, count($oids), false);
+    $byOid = array();
+    if (is_array($values)) {
+        foreach ($values as $oid => $value) {
+            $byOid[ltrim((string) $oid, '.')] = $value;
+        }
     }
-
-    return array_values($values);
+    $result = array();
+    $missing = array();
+    foreach ($oids as $oid) {
+        $key = ltrim($oid, '.');
+        if (array_key_exists($key, $byOid) && $byOid[$key] !== false && $byOid[$key] !== null) {
+            $result[] = $byOid[$key];
+        } else {
+            $result[] = false;
+            $missing[] = $oid;
+        }
+    }
+    $error = $session->getError();
+    if ($missing || $error) {
+        error_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
+            . ': ' . ($error ?: 'Missing or invalid response OIDs.'));
+    }
+    return $result;
 }
 
 function snmp_walk_safe($ip, $community, $oid) {
@@ -353,6 +370,9 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$oltRxRaw = isset($powerValues[0]) ? $powerValues[0] : false;
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
 				$olt_rx_power = is_numeric($oltRxRaw) ? round($oltRxRaw / 10, 4) : false;
+				if (!is_numeric($oltRxRaw) || !is_numeric($recvPowerRaw)) {
+					error_log("Invalid ONU optical power for $ip_address oids=$olt_rx_power_oid,$recv_power_oid");
+				}
 				if ($olt_rx_power !== false && $olt_rx_power > -30 && is_numeric($recvPowerRaw)) {
 					$recv_power = $recvPowerRaw;
 					if ($row['PON_TYPE'] == "GPON" || $row['PON_TYPE'] == "XGSPON" ) {
@@ -366,8 +386,11 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
 
 					if ($rf == "Yes") {
-						$rf_input_power = isset($powerValues[2]) && is_numeric($powerValues[2]) ? $powerValues[2] : 0;
-						if ($row['PON_TYPE'] == "EPON")
+						$rf_input_power = isset($powerValues[2]) && is_numeric($powerValues[2]) ? $powerValues[2] : 'U';
+						if ($rf_input_power === 'U') {
+							error_log("Invalid ONU RF power for $ip_address oid=$rf_input_power_oid");
+						}
+						if ($rf_input_power !== 'U' && $row['PON_TYPE'] == "EPON")
 							$rf_input_power = round($rf_input_power/10,4);
 					} else {
 						$rf_input_power = "0";
@@ -386,55 +409,61 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 							$insert_list[] = [$id, $recv_power];
 						}
 
-					//
-					if ($hgu !== "Yes") {
-						$ethernetRrdFiles = array();
-						$ethernetCounterOids = array();
-						for ($i=1; $i <= $row['PORTS']; $i++) {
-							$ethernet_id = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'] * 1000 + $i;
-							if ($row['PON_TYPE'] == "XGSPON")
-								$ethernet_id = $snmp_obj->RmtOnuIntId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID'], $i);
-							$octets_ethernet = dirname(__FILE__) . "/rrd/" . $sn . "_" . $i . ".rrd";
-							if(!is_file($octets_ethernet)) {
-								$opts = array( "--step", "300", "--start", "0",
-								   "DS:input:DERIVE:1800:0:U",
-								   "DS:output:DERIVE:1800:0:U",
-								   "RRA:AVERAGE:0.5:1:600",
-								   "RRA:AVERAGE:0.5:6:700",
-								   "RRA:AVERAGE:0.5:24:775",
-								   "RRA:AVERAGE:0.5:288:797",
-								   "RRA:MAX:0.5:1:600",
-								   "RRA:MAX:0.5:6:700",
-								   "RRA:MAX:0.5:24:775",
-								   "RRA:MAX:0.5:288:797"
-								);
-								$ret = rrd_create($octets_ethernet, $opts);
+				}
+				if ($hgu !== "Yes") {
+					$ethernetRrdFiles = array();
+					$ethernetCounterOids = array();
+					for ($i=1; $i <= $row['PORTS']; $i++) {
+						$ethernet_id = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'] * 1000 + $i;
+						if ($row['PON_TYPE'] == "GPON")
+							$ethernet_id = $index_2 + $i - 1;
+						if ($row['PON_TYPE'] == "XGSPON")
+							$ethernet_id = $snmp_obj->RmtOnuIntId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID'], $i);
+						$octets_ethernet = dirname(__FILE__) . "/rrd/" . $sn . "_" . $i . ".rrd";
+						if(!is_file($octets_ethernet)) {
+							$opts = array( "--step", "300", "--start", "0",
+							   "DS:input:DERIVE:1800:0:U",
+							   "DS:output:DERIVE:1800:0:U",
+							   "RRA:AVERAGE:0.5:1:600",
+							   "RRA:AVERAGE:0.5:6:700",
+							   "RRA:AVERAGE:0.5:24:775",
+							   "RRA:AVERAGE:0.5:288:797",
+							   "RRA:MAX:0.5:1:600",
+							   "RRA:MAX:0.5:6:700",
+							   "RRA:MAX:0.5:24:775",
+							   "RRA:MAX:0.5:288:797"
+							);
+							$ret = rrd_create($octets_ethernet, $opts);
 
-								if( $ret == 0 )
-								{
-									$err = rrd_error();
-									return $err;
-								}
+							if( $ret == 0 )
+							{
+								$err = rrd_error();
+								return $err;
 							}
-
-
-							$ethernetRrdFiles[] = $octets_ethernet;
-							$ethernetCounterOids[] = $octets_in_ethernet . $ethernet_id;
-							$ethernetCounterOids[] = $octets_out_ethernet . $ethernet_id;
 						}
-						foreach (array_chunk($ethernetCounterOids, 16) as $chunkIndex => $oidChunk) {
-							$counterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $oidChunk);
-							$firstPort = $chunkIndex * 8;
-							$portCount = (int) ceil(count($oidChunk) / 2);
-							for ($portOffset = 0; $portOffset < $portCount; $portOffset++) {
-								$counterIndex = $portOffset * 2;
-								$in = $counterValues[$counterIndex] ?? 0;
-								$out = $counterValues[$counterIndex + 1] ?? 0;
-								$rrdIndex = $firstPort + $portOffset;
-								$ret = rrd_update($ethernetRrdFiles[$rrdIndex], array("N:$in:$out"));
-								if ($ret == 0) {
-									error_log('ONU Ethernet RRD update failed: ' . rrd_error());
-								}
+
+
+						$ethernetRrdFiles[] = $octets_ethernet;
+						$ethernetCounterOids[] = $octets_in_ethernet . $ethernet_id;
+						$ethernetCounterOids[] = $octets_out_ethernet . $ethernet_id;
+					}
+					foreach (array_chunk($ethernetCounterOids, 16) as $chunkIndex => $oidChunk) {
+						$counterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $oidChunk);
+						$firstPort = $chunkIndex * 8;
+						$portCount = (int) ceil(count($oidChunk) / 2);
+						for ($portOffset = 0; $portOffset < $portCount; $portOffset++) {
+							$counterIndex = $portOffset * 2;
+							$in = $counterValues[$counterIndex] ?? false;
+							$out = $counterValues[$counterIndex + 1] ?? false;
+							$in = is_scalar($in) && preg_match('/^\d+$/D', (string) $in) ? $in : 'U';
+							$out = is_scalar($out) && preg_match('/^\d+$/D', (string) $out) ? $out : 'U';
+							if ($in === 'U' || $out === 'U') {
+								error_log("Invalid ONU Ethernet counters for $ip_address oids=" . $oidChunk[$counterIndex] . ',' . $oidChunk[$counterIndex + 1]);
+							}
+							$rrdIndex = $firstPort + $portOffset;
+							$ret = rrd_update($ethernetRrdFiles[$rrdIndex], array("N:$in:$out"));
+							if ($ret == 0) {
+								error_log('ONU Ethernet RRD update failed: ' . rrd_error());
 							}
 						}
 					}
