@@ -186,6 +186,10 @@ the automatic job does not request login times.
 For XGS-PON, an empty illegal-ONU column is confirmed with SNMP GETNEXT before
 being treated as empty; failed or ambiguous verification is still logged.
 
+If an OLT has three SNMP requests with no response in one `update_rrd.php` run,
+the poller skips that OLT's remaining ONU reads for the run and continues OLT
+and PON graph collection. This bounds poll duration when an OLT is timing out.
+
 The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
 IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs
 need at least two successful polls before traffic appears; unsupported or failed

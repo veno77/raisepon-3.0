@@ -40,6 +40,9 @@ $pon_obj = new pon();
 $base_rrd = __DIR__ . "/rrd/";
 
 $ip_address_state = array();
+$snmp_timeout_counts = array();
+$onu_poll_paused_hosts = array();
+$snmp_timeout_pause_threshold = 3;
 
 $snmpget = "/usr/local/bin/snmpget";
 if(!is_file($snmpget)) {
@@ -86,12 +89,28 @@ function new_snmp_session($ip, $community) {
     return $session;
 }
 
+function record_snmp_timeout($ip, $error) {
+    global $snmp_timeout_counts, $onu_poll_paused_hosts, $snmp_timeout_pause_threshold;
+
+    if (stripos($error, 'No response from') === false) {
+        return;
+    }
+
+    $snmp_timeout_counts[$ip] = isset($snmp_timeout_counts[$ip]) ? $snmp_timeout_counts[$ip] + 1 : 1;
+    if ($snmp_timeout_counts[$ip] === $snmp_timeout_pause_threshold) {
+        $onu_poll_paused_hosts[$ip] = true;
+        update_rrd_log("Pausing ONU polling for $ip after " . $snmp_timeout_counts[$ip] . ' SNMP timeouts this run.');
+    }
+}
+
 function snmp_get_safe($ip, $community, $oid) {
     $session = new_snmp_session($ip, $community);
     $value = @$session->get($oid);
 
     if ($value === false) {
-        update_rrd_log("SNMP get failed for $ip oid=$oid: " . ($session->getError() ?: 'No successful response.'));
+        $error = $session->getError() ?: 'No successful response.';
+        record_snmp_timeout($ip, $error);
+        update_rrd_log("SNMP get failed for $ip oid=$oid: " . $error);
     }
 
     return $value;
@@ -121,6 +140,7 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     }
     $error = $session->getError();
     if ($missing || $error) {
+        record_snmp_timeout($ip, $error);
         update_rrd_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
             . ': ' . ($error ?: 'Missing or invalid response OIDs.'));
     }
@@ -256,6 +276,9 @@ $onuStatusCacheStmt = $db->prepare('INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, 
 $onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) VALUES (:id, :distance) ON DUPLICATE KEY UPDATE DIST = VALUES(DIST)');
 
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
+	if (!empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
+		continue;
+	}
 
 	$id = $row['ID'];
 	$pon_type = $row['PON_TYPE'];
@@ -419,6 +442,9 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
 				}
 				if ($hgu !== "Yes") {
+					if (!empty($onu_poll_paused_hosts[$ip_address])) {
+						continue;
+					}
 					$ethernetRrdFiles = array();
 					$ethernetCounterOids = array();
 					for ($i=1; $i <= $row['PORTS']; $i++) {
