@@ -169,6 +169,7 @@ sudo chmod 600 /etc/cron.d/raisepon
 ```
 
 Cron reloads `/etc/cron.d` automatically. Check job output in `/var/log/raisepon/` and scheduler messages with `sudo journalctl -u cron`. `update_rrd.php` refreshes OLT/ONU status and optical-power caches; status remains unknown until its first successful poll.
+Poller messages include timestamps with the PHP-configured timezone offset.
 `update_data.php` synchronizes ONUs configured on the OLT with Raisepon.
 `update_auto.php` logs scan, mapping, and provisioning failures and exits nonzero
 if any occur. An unreachable OLT cannot be scanned; check its SNMP connectivity

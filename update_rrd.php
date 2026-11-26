@@ -5,24 +5,32 @@ include_once("classes/customers_class.php");
 include_once("classes/pon_class.php");
 require_once __DIR__ . '/classes/olt_temperature.php';
 
+function update_rrd_log_message($message) {
+	return '[' . date('Y-m-d H:i:s P') . '] ' . $message;
+}
+
+function update_rrd_log($message) {
+	error_log(update_rrd_log_message($message));
+}
+
 $pollStartedAt = microtime(true);
 try {
 	$pollLock = $db->query("SELECT GET_LOCK('raisepon.update_rrd', 0)")->fetchColumn();
 } catch (PDOException $e) {
-	error_log('Unable to acquire update_rrd lock: ' . $e->getMessage());
+	update_rrd_log('Unable to acquire update_rrd lock: ' . $e->getMessage());
 	exit(1);
 }
 if ((string) $pollLock !== '1') {
-	error_log('Skipping update_rrd run because another poll is still active.');
+	update_rrd_log('Skipping update_rrd run because another poll is still active.');
 	exit(0);
 }
 register_shutdown_function(function () use ($db, $pollStartedAt) {
 	try {
 		$db->query("SELECT RELEASE_LOCK('raisepon.update_rrd')");
 	} catch (Throwable $e) {
-		error_log('Unable to release update_rrd lock: ' . $e->getMessage());
+		update_rrd_log('Unable to release update_rrd lock: ' . $e->getMessage());
 	}
-	error_log(sprintf('update_rrd completed in %.2f seconds.', microtime(true) - $pollStartedAt));
+	update_rrd_log(sprintf('update_rrd completed in %.2f seconds.', microtime(true) - $pollStartedAt));
 });
 
 $snmp_obj = new snmp_oid();
@@ -83,7 +91,7 @@ function snmp_get_safe($ip, $community, $oid) {
     $value = @$session->get($oid);
 
     if ($value === false) {
-        error_log("SNMP get failed for $ip oid=$oid: " . ($session->getError() ?: 'No successful response.'));
+        update_rrd_log("SNMP get failed for $ip oid=$oid: " . ($session->getError() ?: 'No successful response.'));
     }
 
     return $value;
@@ -113,7 +121,7 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     }
     $error = $session->getError();
     if ($missing || $error) {
-        error_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
+        update_rrd_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
             . ': ' . ($error ?: 'Missing or invalid response OIDs.'));
     }
     return $result;
@@ -124,7 +132,7 @@ function snmp_walk_safe($ip, $community, $oid) {
     $value = @$session->walk($oid);
 
     if (!is_array($value)) {
-        error_log("SNMP walk failed for $ip oid=$oid");
+        update_rrd_log("SNMP walk failed for $ip oid=$oid");
     }
 
     return $value;
@@ -139,14 +147,14 @@ function xgspon_temperature_readings($ip, $community) {
 
     $sensors = xgspon_temperature_sensors($descriptions, $descriptionOid);
     if (!$sensors) {
-        error_log("No XGS-PON temperature sensors found for $ip");
+        update_rrd_log("No XGS-PON temperature sensors found for $ip");
         return false;
     }
     $readings = array();
     foreach ($sensors as $index => $description) {
         $value = snmp_get_safe($ip, $community, get_oid_cached('olt_temp_oid', 'XGSPON_OLT') . '.' . $index);
         if (!is_numeric($value) || !is_finite((float) $value)) {
-            error_log("Invalid or unavailable XGS-PON temperature for $ip sensor=$index");
+            update_rrd_log("Invalid or unavailable XGS-PON temperature for $ip sensor=$index");
             $value = null;
         }
         $readings[$index] = $value;
@@ -157,14 +165,14 @@ function xgspon_temperature_readings($ip, $community) {
 function prepare_xgspon_temperature_rrd($file) {
     $info = rrd_info($file);
     if (!is_array($info) || !array_key_exists('ds[temp].min', $info) || !array_key_exists('ds[temp].max', $info)) {
-        error_log("Unable to read temperature RRD bounds for $file: " . rrd_error());
+        update_rrd_log("Unable to read temperature RRD bounds for $file: " . rrd_error());
         return false;
     }
     $min = $info['ds[temp].min'];
     $max = $info['ds[temp].max'];
     if ((is_numeric($min) && is_finite((float) $min)) || (is_numeric($max) && is_finite((float) $max))) {
         if (!rrd_tune($file, array('--minimum', 'temp:U', '--maximum', 'temp:U'))) {
-            error_log("Unable to tune temperature RRD bounds for $file: " . rrd_error());
+            update_rrd_log("Unable to tune temperature RRD bounds for $file: " . rrd_error());
             return false;
         }
     }
@@ -185,7 +193,7 @@ function update_temperature_rrd($file, $temperature, $unbounded) {
             "RRA:MAX:0.5:288:797"
         );
         if (!rrd_create($file, $opts)) {
-            error_log("Unable to create temperature RRD $file: " . rrd_error());
+            update_rrd_log("Unable to create temperature RRD $file: " . rrd_error());
             return;
         }
     } elseif ($unbounded && !prepare_xgspon_temperature_rrd($file)) {
@@ -194,7 +202,7 @@ function update_temperature_rrd($file, $temperature, $unbounded) {
 
     $value = $temperature === null ? 'U' : $temperature;
     if (!rrd_update($file, array("N:$value"))) {
-        error_log("Unable to update temperature RRD $file: " . rrd_error());
+        update_rrd_log("Unable to update temperature RRD $file: " . rrd_error());
     }
 }
 
@@ -229,7 +237,7 @@ $rx_map = [];
 try {
 	$res = $db->query("SELECT CUSTOMERS_ID, RX_POWER FROM ONU_RX_POWER");
 } catch (PDOException $e) {
-	echo "Connection Failed:" . $e->getMessage() . "\n";
+	echo update_rrd_log_message("Connection Failed:" . $e->getMessage()) . "\n";
 	exit;
 }
 
@@ -240,7 +248,7 @@ foreach ($res as $r) {
 try {
 	$result = $db->query("SELECT CUSTOMERS.ID as ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, SN, SERVICE_PROFILE.PORTS, SERVICE_PROFILE.HGU, SERVICE_PROFILE.RF, OLT.NAME as OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT_MODEL.TYPE, PON.NAME as PON_NAME, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE, PON_ONU_ID from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID");
 } catch (PDOException $e) {
-	echo "Connection Failed:" . $e->getMessage() . "\n";
+	echo update_rrd_log_message("Connection Failed:" . $e->getMessage()) . "\n";
 	exit;
 }
 
@@ -371,7 +379,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
 				$olt_rx_power = is_numeric($oltRxRaw) ? round($oltRxRaw / 10, 4) : false;
 				if (!is_numeric($oltRxRaw) || !is_numeric($recvPowerRaw)) {
-					error_log("Invalid ONU optical power for $ip_address oids=$olt_rx_power_oid,$recv_power_oid");
+					update_rrd_log("Invalid ONU optical power for $ip_address oids=$olt_rx_power_oid,$recv_power_oid");
 				}
 				if ($olt_rx_power !== false && $olt_rx_power > -30 && is_numeric($recvPowerRaw)) {
 					$recv_power = $recvPowerRaw;
@@ -388,7 +396,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 					if ($rf == "Yes") {
 						$rf_input_power = isset($powerValues[2]) && is_numeric($powerValues[2]) ? $powerValues[2] : 'U';
 						if ($rf_input_power === 'U') {
-							error_log("Invalid ONU RF power for $ip_address oid=$rf_input_power_oid");
+							update_rrd_log("Invalid ONU RF power for $ip_address oid=$rf_input_power_oid");
 						}
 						if ($rf_input_power !== 'U' && $row['PON_TYPE'] == "EPON")
 							$rf_input_power = round($rf_input_power/10,4);
@@ -399,7 +407,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 					if( $ret == 0 )
 					{
 						$err = rrd_error();
-						echo "ERROR occurred: $err\n";
+						echo update_rrd_log_message("ERROR occurred: $err") . "\n";
 					}
 
 					// update arrays with recv_power
@@ -458,12 +466,12 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 							$in = is_scalar($in) && preg_match('/^\d+$/D', (string) $in) ? $in : 'U';
 							$out = is_scalar($out) && preg_match('/^\d+$/D', (string) $out) ? $out : 'U';
 							if ($in === 'U' || $out === 'U') {
-								error_log("Invalid ONU Ethernet counters for $ip_address oids=" . $oidChunk[$counterIndex] . ',' . $oidChunk[$counterIndex + 1]);
+								update_rrd_log("Invalid ONU Ethernet counters for $ip_address oids=" . $oidChunk[$counterIndex] . ',' . $oidChunk[$counterIndex + 1]);
 							}
 							$rrdIndex = $firstPort + $portOffset;
 							$ret = rrd_update($ethernetRrdFiles[$rrdIndex], array("N:$in:$out"));
 							if ($ret == 0) {
-								error_log('ONU Ethernet RRD update failed: ' . rrd_error());
+								update_rrd_log('ONU Ethernet RRD update failed: ' . rrd_error());
 							}
 						}
 					}
@@ -508,7 +516,7 @@ $updatedTrafficRrds = array();
 try {
 	$result = $db->query("SELECT OLT.ID, OLT.NAME as OLT_NAME, MODEL, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE as TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID");
 } catch (PDOException $e) {
-	echo "Connection Failed:" . $e->getMessage() . "\n";
+	echo update_rrd_log_message("Connection Failed:" . $e->getMessage()) . "\n";
 	exit;
 }
 $oltMetricsCacheStmt = $db->prepare('UPDATE OLT_STATUS_CACHE SET TEMPERATURE = :temperature, CPU_LOAD = :cpu, UPTIME_TICKS = :uptime, POLLED_AT = NOW() WHERE OLT_ID = :id');
@@ -532,7 +540,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
 		$portStats = [];
 		if (!is_array($inOctets) || !is_array($outOctets)) {
-			error_log("SNMP walk failed for OLT: $ip_address");
+			update_rrd_log("SNMP walk failed for OLT: $ip_address");
 		} else {
 			foreach ($inOctets as $oid => $value) {
 				$index = (int)substr(strrchr($oid, '.'), 1);
@@ -550,7 +558,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			$out = $stats['out'] ?? null;
 			if (!is_scalar($in) || !is_scalar($out) ||
 				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
-				error_log("Invalid interface traffic counters for $ip_address index=$index");
+				update_rrd_log("Invalid interface traffic counters for $ip_address index=$index");
 				continue;
 			}
 
@@ -575,7 +583,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$ret = rrd_create($rrd_name, $opts);
 
 				if ($ret == 0) {
-					echo "RRD create error: " . rrd_error() . "\n";
+					echo update_rrd_log_message("RRD create error: " . rrd_error()) . "\n";
 					continue;
 				}
 			}
@@ -583,7 +591,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			$ret = rrd_update($rrd_name, ["N:$in:$out"]);
 
 			if ($ret == 0) {
-				echo "RRD update error: " . rrd_error() . "\n";
+				echo update_rrd_log_message("RRD update error: " . rrd_error()) . "\n";
 			} else {
 				$updatedTrafficRrds[$rrd_name] = true;
 			}
@@ -597,7 +605,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				if (count($environmentIndices) === 1) {
 					$olt_temp = $readings[$environmentIndices[0]];
 				} else {
-					error_log("Expected one XGS-PON Environment temperature sensor for $ip_address; found " . count($environmentIndices));
+					update_rrd_log("Expected one XGS-PON Environment temperature sensor for $ip_address; found " . count($environmentIndices));
 				}
 				foreach ($readings as $index => $reading) {
 					$sensorRrd = __DIR__ . "/rrd/" . xgspon_temperature_rrd_name($ip_address, $index);
@@ -613,7 +621,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
 		$temperatureCache = is_numeric($olt_temp) && is_finite((float) $olt_temp) ? (float) $olt_temp : null;
 		if ($temperatureCache === null) {
-			error_log("Invalid or unavailable OLT temperature for $ip_address");
+			update_rrd_log("Invalid or unavailable OLT temperature for $ip_address");
 		}
 		update_temperature_rrd($rrd_name_temp, $temperatureCache === null ? null : $olt_temp, $olt_type == "XGSPON");
 
@@ -632,7 +640,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$cpus = @$cpu_session->walk($olt_cpu_oid);
 
 		if (!is_array($cpus)) {
-			error_log("SNMP CPU walk failed for {$row['IP_ADDRESS']}");
+			update_rrd_log("SNMP CPU walk failed for {$row['IP_ADDRESS']}");
 			$cpus = [];
 		}
 
@@ -682,7 +690,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		if( $ret == 0 )
 		{
 			$err = rrd_error();
-			echo "ERROR occurred: $err\n";
+			echo update_rrd_log_message("ERROR occurred: $err") . "\n";
 		}
 	}
 }
@@ -692,7 +700,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 try {
 	$result = $db->query("SELECT PON.ID, PON.SLOT_ID, PON.PORT_ID, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, CARDS_MODEL.PON_TYPE, OLT.RO from PON LEFT JOIN OLT on PON.OLT=OLT.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID");
 } catch (PDOException $e) {
-	echo "Connection Failed:" . $e->getMessage() . "\n";
+	echo update_rrd_log_message("Connection Failed:" . $e->getMessage()) . "\n";
 	exit;
 }
 
@@ -795,11 +803,11 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			}
 			if (!is_scalar($in) || !is_scalar($out) ||
 				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
-				error_log("Invalid PON counters for $ip_address index=$port rrd=$rrdFile");
+				update_rrd_log("Invalid PON counters for $ip_address index=$port rrd=$rrdFile");
 				continue;
 			}
 			if (!rrd_update($rrdFile, array("N:$in:$out"))) {
-				error_log("RRD update error for $rrdFile: " . rrd_error());
+				update_rrd_log("RRD update error for $rrdFile: " . rrd_error());
 			} elseif ($counterIndex === 0) {
 				$updatedTrafficRrds[$rrdFile] = true;
 			}

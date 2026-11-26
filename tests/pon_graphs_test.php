@@ -2,6 +2,9 @@
 // Run with: php tests/pon_graphs_test.php
 if (isset($argv[1])) {
     $scenario = $argv[1];
+    if (in_array($scenario, array('poll-output-error', 'poll-onu-counters-fail'), true)) {
+        date_default_timezone_set('Asia/Kathmandu');
+    }
     $isOnu = strpos($scenario, 'poll-onu-') === 0;
     $portType = in_array($scenario, array('poll-epon', 'poll-onu-epon'), true) ? 'EPON' :
         (($isOnu && $scenario !== 'poll-onu-xgs') ||
@@ -44,8 +47,11 @@ if (isset($argv[1])) {
         return $scenario !== 'poll-temp-tune-failure';
     }
     function rrd_update($file, $values) {
-        global $rrdUpdates;
+        global $rrdUpdates, $scenario;
         $rrdUpdates[basename($file)][] = $values[0];
+        if ($scenario === 'poll-output-error' && basename($file) === '192.0.2.1_cpu.rrd') {
+            return false;
+        }
         return true;
     }
     function rrd_graph($file, $opts) {
@@ -236,7 +242,14 @@ if (isset($argv[1])) {
     $instance->setValue(null, $connection);
 
     if (strpos($scenario, 'poll-') === 0) {
+        if ($scenario === 'poll-output-error') { ob_start(); }
         require dirname(__DIR__) . '/update_rrd.php';
+        if ($scenario === 'poll-output-error') {
+            $output = ob_get_clean();
+            if (!preg_match('/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \+05:45\] ERROR occurred: mock RRD error\R$/', $output)) {
+                throw new RuntimeException('RRD error output lacks a timestamp');
+            }
+        }
         $index = $testPonIndex;
         $base = '192.0.2.1_' . $index;
         if (($rrdUpdates[$base . '_traffic.rrd'] ?? array()) !== array('N:0:17637031')) {
@@ -467,7 +480,7 @@ if (isset($argv[1])) {
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
-    'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
+    'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
     'view-xgs', 'view-error', 'view-temp-error', 'view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd', 'view-temp-legacy-missing',
@@ -478,5 +491,14 @@ foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid',
     if ($status !== 0) {
         throw new RuntimeException($scenario . ' failed');
     }
+}
+$command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' poll-onu-counters-fail 2>&1';
+exec($command, $logLines, $status);
+if ($status !== 0) { throw new RuntimeException('Timestamp log scenario failed'); }
+$log = implode("\n", $logLines);
+$timestamp = '\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \+05:45\] ';
+if (!preg_match('/' . $timestamp . 'SNMP multi-get failed or returned incomplete results for 192\.0\.2\.1 .*Mock timeout/', $log) ||
+    !preg_match('/' . $timestamp . 'update_rrd completed in \d+\.\d{2} seconds\./', $log)) {
+    throw new RuntimeException('Poller error or completion log lacks a timestamp');
 }
 echo "PON graph tests passed.\n";
