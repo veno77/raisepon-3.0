@@ -317,17 +317,22 @@ class olt {
 	}
 	function save_olt() {
 		$this->get_data_olt();
+		$timeout = 5000000;
+		$retries = 2;
 		if ($this->type == "XGSPON"){
 			$save_oid = '1.3.6.1.4.1.8886.2.1.1.34.0';
-			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $this->snmp_community_rw, 2000000, 3);
-			$session->set($save_oid, 'i', '1');	
+			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $this->snmp_community_rw, $timeout, $retries);
+			$success = $session->set($save_oid, 'i', '1');
 		}else{
 			$save_oid = '1.3.6.1.4.1.8886.1.2.1.1.0';
-			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $this->snmp_community_rw, 2000000, 3);
-			$session->set($save_oid, 'i', '2');
+			$session = new SNMP(SNMP::VERSION_2C, $this->olt_ip_address, $this->snmp_community_rw, $timeout, $retries);
+			$success = $session->set($save_oid, 'i', '2');
 		}
-       	if ($session->getError()) {
-       		exit(var_dump($session->getError()));
+		$error = $session->getError();
+		if ($success === false || $error) {
+			$error = $error ?: 'No successful response.';
+			return 'Unable to confirm OLT configuration save: ' . $error .
+				' The save may have completed; verify the OLT before retrying.';
 		}
 	}
 	function test_input($data) {
