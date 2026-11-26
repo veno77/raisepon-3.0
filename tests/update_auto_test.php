@@ -206,7 +206,14 @@ check_auto($rows[1][0] === array('RCMG12345678', 1, 2, 'N/A', 'XGSPON'), 'XGS-PO
 check_auto(count($rows[2]) === 2 && $rows[2][0][4] === 'EPON' && $rows[2][1][4] === 'GPON', 'XPON results were lost');
 check_auto(!in_array($xtime, $walked, true) && count($gets) === 3, 'Automatic scan requested login times');
 check_auto(count($errors) === 1 && strpos($errors[0], 'timeout') !== false && $closed === 3, 'Timeout not reported or session leaked');
-$db->olts = array($db->olts[0]);
+$db->olts = array(array('ID' => 4, 'IP_ADDRESS' => 'mock', 'RO' => 'mock', 'TYPE' => 'XGSPON', 'CACHED_STATUS' => 'offline'));
+$walkCount = count($walked);
+$getCount = count($gets);
+$closedCount = $closed;
+$rows = $customer->get_Illegal_onus(false, $errors);
+check_auto(!$rows && !$errors && count($walked) === $walkCount && count($gets) === $getCount &&
+    $closed === $closedCount, 'Cached offline OLT was checked for illegal ONUs');
+$db->olts = array(array('ID' => 1, 'IP_ADDRESS' => 'mock', 'RO' => 'mock', 'TYPE' => 'XGSPON'));
 $rows = $customer->get_Illegal_onus(true, $errors);
 check_auto($rows[1][0][3] === 'N/A' && !$errors, 'Zero-filled timestamp was not treated as unavailable');
 $walks[$xtime][".$xtime.$suffix"] = 'Hex-STRING: 07 E8 02 1D 0A 0B 0C 00';

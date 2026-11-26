@@ -937,7 +937,7 @@ class customers {
 	function get_Illegal_onus($includeLoginTime = true, &$errors = null) {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT OLT.ID, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, MODEL, RO, OLT_MODEL.TYPE as TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID");
+			$result = $conn->db->query("SELECT OLT.ID, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, MODEL, RO, OLT_MODEL.TYPE as TYPE, OLT_STATUS_CACHE.STATUS AS CACHED_STATUS from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN OLT_STATUS_CACHE ON OLT.ID=OLT_STATUS_CACHE.OLT_ID");
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -946,6 +946,9 @@ class customers {
 		$all_olt_illegal = array();
 		$errors = array();
 		foreach ($rows as $row) {
+			if (isset($row['CACHED_STATUS']) && strtolower((string) $row['CACHED_STATUS']) === 'offline') {
+				continue;
+			}
 			$snmp_obj = new snmp_oid();
 			$types = $row['TYPE'] === 'XPON' ? array('EPON', 'GPON') : array($row['TYPE']);
 			$session = null;
