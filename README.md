@@ -189,6 +189,13 @@ being treated as empty; failed or ambiguous verification is still logged.
 If an OLT has three SNMP requests with no response in one `update_rrd.php` run,
 the poller skips that OLT's remaining ONU reads for the run and continues OLT
 and PON graph collection. This bounds poll duration when an OLT is timing out.
+The skipped ONUs are retried once after a cool-down (`RASEPON_ONU_RETRY_DELAY`,
+default 30 seconds) if the run is still within `RASEPON_ONU_RETRY_BUDGET`
+(default 600 seconds); otherwise they stay unpolled until the next run.
+
+ONU status is read with one SNMP walk per OLT and PON type per run rather than one
+GET per ONU. An ONU missing from the walk (or a failed walk) falls back to a single
+GET. Only ONUs reported online are polled for optical power and Ethernet counters.
 
 The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
 IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs

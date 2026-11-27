@@ -42,7 +42,10 @@ $base_rrd = __DIR__ . "/rrd/";
 $ip_address_state = array();
 $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
+$onu_status_walks = array();
 $snmp_timeout_pause_threshold = 3;
+$onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
+$onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
 
 $snmpget = "/usr/local/bin/snmpget";
 if(!is_file($snmpget)) {
@@ -152,10 +155,32 @@ function snmp_walk_safe($ip, $community, $oid) {
     $value = @$session->walk($oid);
 
     if (!is_array($value)) {
+        record_snmp_timeout($ip, (string) $session->getError());
         update_rrd_log("SNMP walk failed for $ip oid=$oid");
     }
 
     return $value;
+}
+
+// One walk per OLT and PON type replaces a status GET per ONU. A false return
+// (walk failed or ONU absent from it) tells the caller to fall back to a GET.
+function onu_status_from_walk($ip, $community, $ponType, $statusOid, $onuIndex) {
+    global $onu_status_walks;
+
+    $key = $ip . '|' . $ponType;
+    if (!isset($onu_status_walks[$key])) {
+        $onu_status_walks[$key] = array();
+        $walk = snmp_walk_safe($ip, $community, $statusOid);
+        if (is_array($walk)) {
+            foreach ($walk as $oid => $value) {
+                $oid = (string) $oid;
+                $dot = strrpos($oid, '.');
+                $onu_status_walks[$key][$dot === false ? $oid : substr($oid, $dot + 1)] = $value;
+            }
+        }
+    }
+
+    return $onu_status_walks[$key][(string) $onuIndex] ?? false;
 }
 
 function xgspon_temperature_readings($ip, $community) {
@@ -275,8 +300,14 @@ try {
 $onuStatusCacheStmt = $db->prepare('INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) VALUES (:id, :status, :reason, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = VALUES(OFFLINE_REASON), POLLED_AT = VALUES(POLLED_AT)');
 $onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) VALUES (:id, :distance) ON DUPLICATE KEY UPDATE DIST = VALUES(DIST)');
 
-while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
+// Hosts paused by the timeout breaker get a second chance after a cool-down,
+// so their ONUs are not left stale for the whole polling interval.
+$pendingOnuRows = $result->fetchAll(PDO::FETCH_ASSOC);
+for ($onuPass = 1; $onuPass <= 2; $onuPass++) {
+$deferredOnuRows = array();
+foreach ($pendingOnuRows as $row) {
 	if (!empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
+		$deferredOnuRows[] = $row;
 		continue;
 	}
 
@@ -351,8 +382,12 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		if ($ip_address_state[$ip_address] == "up") {
 			$status = "0";
 			//GET STATUS via SNMP
-			$status_oid = get_oid_cached("onu_status_oid", $row['PON_TYPE']) . "." . $big_onu_id;
-			$status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $status_oid);
+			$status_base_oid = get_oid_cached("onu_status_oid", $row['PON_TYPE']);
+			$status_oid = $status_base_oid . "." . $big_onu_id;
+			$status = onu_status_from_walk($row['IP_ADDRESS'], $row['RO'], $row['PON_TYPE'], $status_base_oid, $big_onu_id);
+			if ($status === false && empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
+				$status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $status_oid);
+			}
 			$statusCode = in_array((string) $status, array('1', '2', '3'), true) ? (string) $status : 'unknown';
 			$offlineReason = null;
 			if ($statusCode === '2' || $statusCode === '3') {
@@ -443,6 +478,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				}
 				if ($hgu !== "Yes") {
 					if (!empty($onu_poll_paused_hosts[$ip_address])) {
+						$deferredOnuRows[] = $row;
 						continue;
 					}
 					$ethernetRrdFiles = array();
@@ -505,6 +541,28 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			}
 		}
 	}
+	// Breaker tripped while polling this ONU: some of its reads were skipped.
+	if (!empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
+		$deferredOnuRows[] = $row;
+	}
+}
+if ($onuPass === 1 && $deferredOnuRows) {
+	$elapsed = microtime(true) - $pollStartedAt;
+	if ($elapsed + $onu_retry_delay_seconds >= $onu_retry_budget_seconds) {
+		update_rrd_log(sprintf('Not retrying %d ONU(s) on paused OLTs: %.0f seconds elapsed, retry budget is %d seconds.', count($deferredOnuRows), $elapsed, $onu_retry_budget_seconds));
+		break;
+	}
+	update_rrd_log(sprintf('Retrying %d ONU(s) on paused OLTs after %d seconds.', count($deferredOnuRows), $onu_retry_delay_seconds));
+	if ($onu_retry_delay_seconds > 0) {
+		sleep($onu_retry_delay_seconds);
+	}
+	$snmp_timeout_counts = array();
+	$onu_poll_paused_hosts = array();
+	$onu_status_walks = array();
+	$pendingOnuRows = $deferredOnuRows;
+} else {
+	break;
+}
 }
 // Update exisiting recv_power values
 

@@ -2,7 +2,8 @@
 // Run with: php tests/pon_graphs_test.php
 if (isset($argv[1])) {
     $scenario = $argv[1];
-    if (in_array($scenario, array('poll-output-error', 'poll-onu-counters-fail'), true)) {
+    $retryFailures = 0;
+    putenv('RASEPON_ONU_RETRY_DELAY=0');    if (in_array($scenario, array('poll-output-error', 'poll-onu-counters-fail'), true)) {
         date_default_timezone_set('Asia/Kathmandu');
     }
     $isOnu = strpos($scenario, 'poll-onu-') === 0;
@@ -109,9 +110,10 @@ if (isset($argv[1])) {
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.1.3.3.1.1.') === 0 ||
                 strpos($oids[0], '1.3.6.1.2.1.155.1.4.1.5.1.2.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.3.4.1.1.') === 0)) {
-                if (in_array($scenario, array('poll-onu-power-fail', 'poll-onu-timeout-circuit'), true)) {
+                if (in_array($scenario, array('poll-onu-power-fail', 'poll-onu-timeout-circuit'), true) ||
+                    ($scenario === 'poll-onu-timeout-retry' && ++$GLOBALS['retryFailures'] <= 3)) {
                     $this->error = 'Mock timeout';
-                    if ($scenario === 'poll-onu-timeout-circuit') { $this->error = 'No response from 192.0.2.1'; }
+                    if ($scenario !== 'poll-onu-power-fail') { $this->error = 'No response from 192.0.2.1'; }
                     return false;
                 }
                 $result = array('.' . $oids[1] => '15000', '.' . $oids[0] => '-200');
@@ -122,9 +124,10 @@ if (isset($argv[1])) {
             }
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0)) {
-                if (in_array($scenario, array('poll-onu-counters-fail', 'poll-onu-timeout-circuit'), true)) {
-                    $this->error = $scenario === 'poll-onu-timeout-circuit' ?
-                        'No response from 192.0.2.1' : 'Mock timeout';
+                if (in_array($scenario, array('poll-onu-counters-fail', 'poll-onu-timeout-circuit'), true) ||
+                    ($scenario === 'poll-onu-timeout-retry' && ++$GLOBALS['retryFailures'] <= 3)) {
+                    $this->error = $scenario === 'poll-onu-counters-fail' ?
+                        'Mock timeout' : 'No response from 192.0.2.1';
                     return false;
                 }
                 if ($scenario === 'poll-onu-partial') {
@@ -177,6 +180,10 @@ if (isset($argv[1])) {
                 if ($scenario === 'view-no-dot3') { return false; }
                 return array('ethernet' => '539000833', 'pon' => $index);
             }
+            if ($scenario === 'poll-onu-status-bulk' && $oid === '1.3.6.1.4.1.8886.18.3.1.3.1.1.17') {
+                return array('.' . $oid . '.276889601' => '1', '.' . $oid . '.276889602' => '2',
+                    '.' . $oid . '.276889603' => '1');
+            }
             return array($oid . '.1.1' => '2500');
         }
     }
@@ -185,6 +192,7 @@ if (isset($argv[1])) {
         private $rows;
         public function __construct($rows) { $this->rows = $rows; }
         public function fetch($mode = null) { return array_shift($this->rows) ?: false; }
+        public function fetchAll($mode = null) { $rows = $this->rows; $this->rows = array(); return $rows; }
         public function fetchColumn() { $row = $this->fetch(); return $row ? reset($row) : false; }
         public function getIterator(): Traversable { return new ArrayIterator($this->rows); }
     }
@@ -225,8 +233,7 @@ if (isset($argv[1])) {
                     'IP_ADDRESS' => '192.0.2.1', 'TYPE' => $portType, 'RO' => 'mock', 'RW' => 'mock')));
             }
             if ($isOnu && strpos($sql, 'SELECT CUSTOMERS.ID as ID') !== false) {
-                if ($scenario === 'poll-onu-timeout-circuit') {
-                    $rows = array();
+                if (in_array($scenario, array('poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk'), true)) {
                     for ($i = 1; $i <= 5; $i++) {
                         $rows[] = array(
                             'ID' => 10 + $i, 'SN' => 'TESTONU' . $i, 'PORTS' => 1,
@@ -284,9 +291,36 @@ if (isset($argv[1])) {
                      strpos($request[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0);
             }));
             if ($scenario === 'poll-onu-timeout-circuit') {
-                if (count($ethernetRequests) !== 1 ||
-                    $ethernetRequests[0][0] !== '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001') {
-                    throw new RuntimeException('ONU timeout circuit breaker did not pause the OLT');
+                $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
+                if ($requested !== array('1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10102001')) {
+                    throw new RuntimeException('ONU timeout circuit breaker did not pause the OLT and retry once');
+                }
+            } elseif ($scenario === 'poll-onu-status-bulk') {
+                $statusGets = array();
+                foreach ($snmpRequests as $request) {
+                    if (is_string($request) && strpos($request, '1.3.6.1.4.1.8886.18.3.1.3.1.1.17.') === 0) {
+                        $statusGets[] = $request;
+                    }
+                }
+                $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
+                sort($requested);
+                if ($statusGets !== array('1.3.6.1.4.1.8886.18.3.1.3.1.1.17.276889604',
+                        '1.3.6.1.4.1.8886.18.3.1.3.1.1.17.276889605') ||
+                    $requested !== array('1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
+                        '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10103001', '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10104001',
+                        '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10105001')) {
+                    throw new RuntimeException('Bulk ONU status walk was not used or offline ONU was polled');
+                }
+            } elseif ($scenario === 'poll-onu-timeout-retry') {
+                $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
+                sort($requested);
+                $expected = array();
+                foreach (array(1, 2, 3, 4, 5) as $onuId) {
+                    $expected[] = '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.1010' . $onuId . '001';
+                }
+                if ($requested !== $expected) {
+                    throw new RuntimeException('Deferred ONUs were not retried after the cool-down');
                 }
             } elseif (in_array($scenario, array('poll-onu-status-fail', 'poll-onu-hgu'), true)) {
                 if ($ethernetRequests) { throw new RuntimeException('Unexpected ONU Ethernet poll'); }
@@ -500,7 +534,7 @@ if (isset($argv[1])) {
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
     'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
-    'poll-onu-timeout-circuit', 'poll-output-error',
+    'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
     'view-xgs', 'view-error', 'view-temp-error', 'view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd', 'view-temp-legacy-missing',
