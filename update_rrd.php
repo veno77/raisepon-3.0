@@ -14,24 +14,63 @@ function update_rrd_log($message) {
 }
 
 $pollStartedAt = microtime(true);
-try {
-	$pollLock = $db->query("SELECT GET_LOCK('raisepon.update_rrd', 0)")->fetchColumn();
-} catch (PDOException $e) {
-	update_rrd_log('Unable to acquire update_rrd lock: ' . $e->getMessage());
-	exit(1);
-}
-if ((string) $pollLock !== '1') {
-	update_rrd_log('Skipping update_rrd run because another poll is still active.');
-	exit(0);
-}
-register_shutdown_function(function () use ($db, $pollStartedAt) {
-	try {
-		$db->query("SELECT RELEASE_LOCK('raisepon.update_rrd')");
-	} catch (Throwable $e) {
-		update_rrd_log('Unable to release update_rrd lock: ' . $e->getMessage());
+$pollWorkerIp = getenv('RASEPON_POLL_WORKER_IP');
+$pollWorkerIp = ($pollWorkerIp === false || $pollWorkerIp === '') ? null : $pollWorkerIp;
+$pollWorkers = array();
+
+function wait_for_poll_workers() {
+	global $pollWorkers;
+
+	foreach ($pollWorkers as $workerIp => $process) {
+		$code = proc_close($process);
+		if ($code > 0) {
+			update_rrd_log("ONU poll worker for $workerIp exited with code $code.");
+		}
 	}
-	update_rrd_log(sprintf('update_rrd completed in %.2f seconds.', microtime(true) - $pollStartedAt));
-});
+	$pollWorkers = array();
+}
+
+function start_poll_worker($ip) {
+	global $pollWorkers;
+
+	$environment = getenv();
+	$environment['RASEPON_POLL_WORKER_IP'] = $ip;
+	$process = @proc_open(array(PHP_BINARY, '-f', __FILE__),
+		array(0 => array('pipe', 'r'), 1 => STDOUT, 2 => STDERR), $pipes, __DIR__, $environment);
+	if (!is_resource($process)) {
+		update_rrd_log("Unable to start ONU poll worker for $ip; polling it in this process.");
+		return false;
+	}
+	fclose($pipes[0]);
+	$pollWorkers[$ip] = $process;
+	return true;
+}
+
+if ($pollWorkerIp !== null) {
+	register_shutdown_function(function () use ($pollWorkerIp, $pollStartedAt) {
+		update_rrd_log(sprintf('ONU poll worker for %s completed in %.2f seconds.', $pollWorkerIp, microtime(true) - $pollStartedAt));
+	});
+} else {
+	try {
+		$pollLock = $db->query("SELECT GET_LOCK('raisepon.update_rrd', 0)")->fetchColumn();
+	} catch (PDOException $e) {
+		update_rrd_log('Unable to acquire update_rrd lock: ' . $e->getMessage());
+		exit(1);
+	}
+	if ((string) $pollLock !== '1') {
+		update_rrd_log('Skipping update_rrd run because another poll is still active.');
+		exit(0);
+	}
+	register_shutdown_function(function () use ($db, $pollStartedAt) {
+		wait_for_poll_workers();
+		try {
+			$db->query("SELECT RELEASE_LOCK('raisepon.update_rrd')");
+		} catch (Throwable $e) {
+			update_rrd_log('Unable to release update_rrd lock: ' . $e->getMessage());
+		}
+		update_rrd_log(sprintf('update_rrd completed in %.2f seconds.', microtime(true) - $pollStartedAt));
+	});
+}
 
 $snmp_obj = new snmp_oid();
 $customers_obj = new customers();
@@ -84,7 +123,8 @@ function get_oid_cached($name, $type) {
  */
 
 function new_snmp_session($ip, $community) {
-    $session = new SNMP(SNMP::VERSION_2C, $ip, $community, 2000000, 2);
+    $timeoutMs = (int) (getenv('RASEPON_SNMP_TIMEOUT_MS') ?: 3000);
+    $session = new SNMP(SNMP::VERSION_2C, $ip, $community, $timeoutMs * 1000, 2);
     $session->valueretrieval = SNMP_VALUE_PLAIN;
     $session->oid_output_format = SNMP_OID_OUTPUT_NUMERIC;
     $session->quick_print = true;
@@ -261,9 +301,11 @@ try {
 $oltStatusCacheStmt = $db->prepare("INSERT INTO OLT_STATUS_CACHE (OLT_ID, STATUS, POLLED_AT) VALUES (:id, :status, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), TEMPERATURE = IF(VALUES(STATUS) = 'online', TEMPERATURE, NULL), CPU_LOAD = IF(VALUES(STATUS) = 'online', CPU_LOAD, NULL), UPTIME_TICKS = IF(VALUES(STATUS) = 'online', UPTIME_TICKS, NULL), POLLED_AT = VALUES(POLLED_AT)");
 $unknownOnuCacheStmt = $db->prepare("INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) SELECT ID, 'unknown', NULL, NOW() FROM CUSTOMERS WHERE OLT = :olt ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = NULL, POLLED_AT = VALUES(POLLED_AT)");
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
+	if ($pollWorkerIp !== null && $row['IP_ADDRESS'] !== $pollWorkerIp) {
+		continue;
+	}
 	$ip_address = $row["IP_ADDRESS"];
-	$olt_status_type = $row['TYPE'] === 'XGSPON' ? 'XGSPON_OLT' : 'OLT';
-	$olt_status_oid = get_oid_cached("olt_status_oid", $olt_status_type);
+	$olt_status_type = $row['TYPE'] === 'XGSPON' ? 'XGSPON_OLT' : 'OLT';	$olt_status_oid = get_oid_cached("olt_status_oid", $olt_status_type);
 	$olt_status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $olt_status_oid);
 	if (!empty($olt_status)) {
 		$ip_address_state[$ip_address] = "up";
@@ -302,7 +344,31 @@ $onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) 
 
 // Hosts paused by the timeout breaker get a second chance after a cool-down,
 // so their ONUs are not left stale for the whole polling interval.
+// One worker process per OLT IP polls that OLT's ONUs, so OLTs run in parallel
+// while each OLT is still polled sequentially by a single process.
 $pendingOnuRows = $result->fetchAll(PDO::FETCH_ASSOC);
+if ($pollWorkerIp !== null) {
+	$pendingOnuRows = array_values(array_filter($pendingOnuRows, function ($onuRow) use ($pollWorkerIp) {
+		return $onuRow['IP_ADDRESS'] === $pollWorkerIp;
+	}));
+} elseif (getenv('RASEPON_POLL_PARALLEL') !== '0') {
+	$inProcessRows = array();
+	$workerStarted = array();
+	foreach ($pendingOnuRows as $onuRow) {
+		$workerIp = (string) $onuRow['IP_ADDRESS'];
+		if ($workerIp === '') {
+			$inProcessRows[] = $onuRow;
+			continue;
+		}
+		if (!isset($workerStarted[$workerIp])) {
+			$workerStarted[$workerIp] = ($ip_address_state[$workerIp] ?? 'down') !== 'up' || start_poll_worker($workerIp);
+		}
+		if (!$workerStarted[$workerIp]) {
+			$inProcessRows[] = $onuRow;
+		}
+	}
+	$pendingOnuRows = $inProcessRows;
+}
 for ($onuPass = 1; $onuPass <= 2; $onuPass++) {
 $deferredOnuRows = array();
 foreach ($pendingOnuRows as $row) {
@@ -593,6 +659,9 @@ foreach ($insert_list as $i) {
 
 $db->commit();
 
+if ($pollWorkerIp !== null) {
+	exit(0);
+}
 
 // UPDATE OLT GRAPHS
 

@@ -3,7 +3,8 @@
 if (isset($argv[1])) {
     $scenario = $argv[1];
     $retryFailures = 0;
-    putenv('RASEPON_ONU_RETRY_DELAY=0');    if (in_array($scenario, array('poll-output-error', 'poll-onu-counters-fail'), true)) {
+    putenv('RASEPON_ONU_RETRY_DELAY=0');
+    putenv('RASEPON_POLL_PARALLEL=0');    if (in_array($scenario, array('poll-output-error', 'poll-onu-counters-fail'), true)) {
         date_default_timezone_set('Asia/Kathmandu');
     }
     $isOnu = strpos($scenario, 'poll-onu-') === 0;
@@ -264,6 +265,20 @@ if (isset($argv[1])) {
 
     if (strpos($scenario, 'poll-') === 0) {
         if ($scenario === 'poll-output-error') { ob_start(); }
+        if ($scenario === 'poll-onu-worker') {
+            putenv('RASEPON_POLL_WORKER_IP=192.0.2.1');
+            register_shutdown_function(function () {
+                global $snmpRequests, $rrdUpdates;
+                $polled = false;
+                foreach ($snmpRequests as $request) {
+                    if (is_array($request) && strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0) { $polled = true; }
+                }
+                if (!$polled || !empty($rrdUpdates['192.0.2.1_' . $GLOBALS['index'] . '_traffic.rrd'])) {
+                    fwrite(STDERR, "ONU worker must poll its ONUs and skip OLT graphs\n");
+                    exit(1);
+                }
+            });
+        }
         require dirname(__DIR__) . '/update_rrd.php';
         if ($scenario === 'poll-output-error') {
             $output = ob_get_clean();
@@ -534,7 +549,7 @@ if (isset($argv[1])) {
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
     'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
-    'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-output-error',
+    'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
     'view-xgs', 'view-error', 'view-temp-error', 'view-temp-walk-failure', 'view-temp-empty', 'view-temp-missing-rrd', 'view-temp-legacy-missing',

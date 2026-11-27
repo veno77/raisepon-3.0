@@ -197,6 +197,13 @@ ONU status is read with one SNMP walk per OLT and PON type per run rather than o
 GET per ONU. An ONU missing from the walk (or a failed walk) falls back to a single
 GET. Only ONUs reported online are polled for optical power and Ethernet counters.
 
+`update_rrd.php` starts one worker process per OLT IP to poll that OLT's ONUs, so
+OLTs are polled in parallel while each OLT is only ever polled by one process. The
+main process handles OLT/PON graphs meanwhile, waits for the workers, and holds the
+poll lock until they finish. Set `RASEPON_POLL_PARALLEL=0` to poll sequentially.
+SNMP request timeout is `RASEPON_SNMP_TIMEOUT_MS` (default 3000, 2 retries). The
+retry budget above applies per worker.
+
 The OLT graphs include configured XGS-PON ports. `update_rrd.php` collects their
 IF-MIB traffic and packet counters using the PON interface index. RRD rate graphs
 need at least two successful polls before traffic appears; unsupported or failed
