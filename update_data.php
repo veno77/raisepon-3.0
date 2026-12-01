@@ -1,4 +1,6 @@
 <?php
+$scriptStartedAt = microtime(true);
+
 include_once("dbconnect.php");
 include_once("common.php");
 include_once("classes/snmp_class.php");
@@ -338,6 +340,11 @@ try {
 } catch (RuntimeException $e) {
 	echo "Warning: invalid ONU inventory: " . $e->getMessage() . "\n";
 }
+
+printf(
+	"update_data completed in %.3f seconds.\n",
+	microtime(true) - $scriptStartedAt
+);
 
 ?>
 
