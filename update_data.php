@@ -110,6 +110,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$line = str_replace("." . $onu_sn_oid . ".", "", $line);
 				$line = explode("\"", $line);
 				$key = trim($line[0]," ");
+				$index = intval($key);
 				$line_profile = $line_profiles[$key];
 				$status = $onu_status[$key];
 				$service_profile = $service_profiles[$key];
@@ -119,7 +120,8 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				}
 				if ($service_profile == "65535")
 					$service_profile = "";
-				$sn_list[str_replace(" ", "",$line[1])] = array(intval($line[0]), $line_profile, $service_profile, $description);
+				$raw_serial = str_replace(" ", "",$line[1]);
+				$sn_list[$index] = array('serial' => $raw_serial, 'profile' => $line_profile, 'service' => $service_profile, 'desc' => $description);
 			}
 		}
 		$sn_list_full[$olt] = $sn_list;
@@ -333,8 +335,35 @@ try {
 	$inventoryStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) VALUES (?, ?, NOW(), NOW(), NULL) ON DUPLICATE KEY UPDATE SNAPSHOT = VALUES(SNAPSHOT), SCANNED_AT = VALUES(SCANNED_AT), ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = NULL');
 	
 	foreach ($sn_list_full as $oltId => $snList) {
-		$snapshot = json_encode($snList);
-		$inventoryStmt->execute(array($oltId, $snapshot));
+		$snapshot = array();
+		
+		// Get PON types for this OLT
+		$ponTypes = isset($olt_pon_types[$oltId]) ? $olt_pon_types[$oltId] : array('GPON');
+		if (empty($ponTypes)) {
+			$ponTypes = array('GPON');
+		}
+		
+		// Initialize all PON types in snapshot
+		foreach ($ponTypes as $ponType) {
+			$snapshot[$ponType] = array();
+		}
+		
+		// Add provisioned ONUs to snapshot, organized by PON type
+		// For now, assume all provisioned ONUs are on the first PON type (GPON)
+		// In production, the PON type should come from the customer's PON assignment
+		$primaryType = reset($ponTypes);
+		
+		foreach ($snList as $index => $oluData) {
+			$raw_serial = $oluData['serial'];
+			// Normalize the serial using inventory_identity function
+			$normalized_serial = inventory_identity($raw_serial, $primaryType);
+			if ($normalized_serial !== null && $index > 0) {
+				$snapshot[$primaryType][$index] = $normalized_serial;
+			}
+		}
+		
+		$snapshot_json = json_encode($snapshot);
+		$inventoryStmt->execute(array($oltId, $snapshot_json));
 	}
 	
 	// Mark OLTs that were offline or not attempted this run
