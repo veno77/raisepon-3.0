@@ -74,7 +74,18 @@ try {
         $stmt->execute(array($oltId));
         $cache = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($cache && $cache['SCANNED_AT']) {
-            $snapshot = inventory_decode_snapshot($cache['SNAPSHOT']);
+            try {
+                $snapshot = inventory_decode_snapshot($cache['SNAPSHOT']);
+            } catch (RuntimeException $e) {
+                error_log('ONU inventory error for OLT ' . $oltId . ': ' . $e->getMessage());
+                $cache['LAST_ERROR'] = $cache['LAST_ERROR'] ?: 'Invalid saved ONU inventory. Run a new scan.';
+                $snapshot = null;
+            }
+            if (!is_array($snapshot)) {
+                $cache['SCANNED_AT'] = null;
+            }
+        }
+        if ($cache && $cache['SCANNED_AT']) {
             $customers = $db->query('SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.SN, CUSTOMERS.OLT AS OLT_ID, CUSTOMERS.PON_ONU_ID, PON.SLOT_ID, PON.PORT_ID, CARDS_MODEL.PON_TYPE FROM CUSTOMERS LEFT JOIN PON ON CUSTOMERS.PON_PORT = PON.ID AND PON.OLT = CUSTOMERS.OLT LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID')->fetchAll(PDO::FETCH_ASSOC);
             $indexes = inventory_customer_indexes($customers);
             $customersById = array();

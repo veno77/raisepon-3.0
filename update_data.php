@@ -145,15 +145,16 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	}
 }
 
-// Build PON type lookup table for each OLT
+// Build PON type lookup tables for each OLT and configured port.
 $olt_pon_types = array();
+$olt_pon_type_by_location = array();
 try {
 	$conn = db_connect::getInstance();
-	$stmt = $conn->db->query('SELECT OLT.ID, CARDS_MODEL.PON_TYPE FROM OLT 
-		LEFT JOIN PON ON OLT.ID = PON.OLT 
-		LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID 
+	$stmt = $conn->db->query('SELECT PON.OLT AS ID, PON.SLOT_ID, PON.PORT_ID, CARDS_MODEL.PON_TYPE
+		FROM PON
+		LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID
 		WHERE CARDS_MODEL.PON_TYPE IS NOT NULL
-		GROUP BY OLT.ID, CARDS_MODEL.PON_TYPE');
+		ORDER BY PON.OLT, PON.SLOT_ID, PON.PORT_ID');
 	foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
 		if (!isset($olt_pon_types[$row['ID']])) {
 			$olt_pon_types[$row['ID']] = array();
@@ -161,51 +162,11 @@ try {
 		if (!in_array($row['PON_TYPE'], $olt_pon_types[$row['ID']], true)) {
 			$olt_pon_types[$row['ID']][] = $row['PON_TYPE'];
 		}
+		$location = (int) $row['SLOT_ID'] . ':' . (int) $row['PORT_ID'];
+		$olt_pon_type_by_location[$row['ID']][$location] = $row['PON_TYPE'];
 	}
 } catch (PDOException $e) {
 	echo "Warning: unable to load PON types: " . $e->getMessage() . "\n";
-}
-
-// Update OLT_ONU_INVENTORY with provisioned ONUs discovered during this sync
-try {
-	$conn = db_connect::getInstance();
-	$inventoryStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) VALUES (?, ?, NOW(), NOW(), NULL) ON DUPLICATE KEY UPDATE SNAPSHOT = VALUES(SNAPSHOT), SCANNED_AT = VALUES(SCANNED_AT), ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = NULL');
-	
-	foreach ($sn_list_full as $oltId => $snList) {
-		$snapshot = array();
-		
-		// Determine PON types supported by this OLT model
-		$oltType = isset($olt_model_types[$oltId]) ? $olt_model_types[$oltId] : 'GPON';
-		if ($oltType === 'XPON') {
-			$supportedTypes = array('GPON', 'EPON');
-		} else {
-			$supportedTypes = array($oltType);
-		}
-		
-		// Initialize all PON types for this OLT
-		foreach ($supportedTypes as $type) {
-			$snapshot[$type] = array();
-		}
-		
-		// Transform serial-based data to PON-type-based data
-		// Use the first supported type (usually GPON); provisioned ONUs should match PON assignments
-		$primaryType = reset($supportedTypes);
-		foreach ($snList as $serial => $onuData) {
-			$index = $onuData[0];
-			if ($index > 0) {
-				$snapshot[$primaryType][$index] = $serial;
-			}
-		}
-		
-		$snapshot = json_encode($snapshot);
-		$inventoryStmt->execute(array($oltId, $snapshot));
-	}
-	
-	// Mark OLTs that were offline
-	$offlineStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) SELECT ID, \'{}\', NULL, NOW(), \'OLT offline or unreachable\' FROM OLT WHERE ID NOT IN (SELECT OLT_ID FROM OLT_ONU_INVENTORY WHERE ATTEMPTED_AT > DATE_SUB(NOW(), INTERVAL 1 MINUTE)) ON DUPLICATE KEY UPDATE SCANNED_AT = NULL, ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = VALUES(LAST_ERROR)');
-	$offlineStmt->execute();
-} catch (PDOException $e) {
-	echo "Warning: unable to update ONU inventory: " . $e->getMessage() . "\n";
 }
 
 //print_r($sn_list_full);
@@ -335,7 +296,7 @@ try {
 	foreach ($sn_list_full as $oltId => $snList) {
 		$snapshot = array();
 		
-		// Get PON types for this OLT
+		// Initialize the snapshot using configured PON types, not the OLT model type.
 		$ponTypes = isset($olt_pon_types[$oltId]) ? $olt_pon_types[$oltId] : array('GPON');
 		if (empty($ponTypes)) {
 			$ponTypes = array('GPON');
@@ -346,29 +307,36 @@ try {
 			$snapshot[$ponType] = array();
 		}
 		
-		// Transform provisioned ONUs to snapshot format
-		// $snList is indexed by serial: {"SERIAL": [index, profile, service, desc]}
-		// We need: {"GPON": {index: "SERIAL_NORMALIZED"}}
-		$primaryType = reset($ponTypes);
-		
-		foreach ($snList as $serial => $oluData) {
-			$index = $oluData[0];  // Extract index from array
-			// Normalize the serial using inventory_identity function
-			$normalized_serial = inventory_identity($serial, $primaryType);
-			if ($normalized_serial !== null && $index > 0) {
-				$snapshot[$primaryType][$index] = $normalized_serial;
+		foreach ($snList as $serial => $onuData) {
+			$index = (int) $onuData[0];
+			list($slot, $port) = id2type($index);
+			$location = $slot . ':' . $port;
+			$ponType = isset($olt_pon_type_by_location[$oltId][$location])
+				? $olt_pon_type_by_location[$oltId][$location]
+				: (count($ponTypes) === 1 ? reset($ponTypes) : null);
+			if ($ponType === null) {
+				error_log("Unable to determine PON type for OLT $oltId at slot $slot port $port.");
+				continue;
 			}
+			$normalizedSerial = inventory_identity($serial, $ponType);
+			if ($normalizedSerial === null || $index <= 0) {
+				error_log("Ignoring invalid ONU identity or index for OLT $oltId.");
+				continue;
+			}
+			$snapshot[$ponType][$index] = $normalizedSerial;
 		}
 		
 		$snapshot_json = json_encode($snapshot);
+		if ($snapshot_json === false) {
+			throw new RuntimeException("Unable to encode ONU inventory for OLT $oltId.");
+		}
+		inventory_decode_snapshot($snapshot_json);
 		$inventoryStmt->execute(array($oltId, $snapshot_json));
 	}
-	
-	// Mark OLTs that were offline or not attempted this run
-	$offlineStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) SELECT ID, \'{}\', NULL, NOW(), \'OLT offline or unreachable\' FROM OLT WHERE ID NOT IN (SELECT OLT_ID FROM OLT_ONU_INVENTORY WHERE ATTEMPTED_AT > DATE_SUB(NOW(), INTERVAL 1 MINUTE)) ON DUPLICATE KEY UPDATE SCANNED_AT = NULL, ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = VALUES(LAST_ERROR)');
-	$offlineStmt->execute();
 } catch (PDOException $e) {
 	echo "Warning: unable to update ONU inventory: " . $e->getMessage() . "\n";
+} catch (RuntimeException $e) {
+	echo "Warning: invalid ONU inventory: " . $e->getMessage() . "\n";
 }
 
 ?>

@@ -159,8 +159,15 @@ class index {
 			);
 			$snapshots = array();
 			foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-				$row['snapshot'] = inventory_decode_snapshot($row['SNAPSHOT']);
-				$snapshots[$row['OLT_ID']] = $row;
+				try {
+					$row['snapshot'] = inventory_decode_snapshot($row['SNAPSHOT']);
+					$snapshots[$row['OLT_ID']] = $row;
+				} catch (RuntimeException $e) {
+					error_log('Invalid ONU inventory for OLT ' . $row['OLT_ID'] . ': ' . $e->getMessage());
+					$row['snapshot'] = array();
+					$row['LAST_ERROR'] = $row['LAST_ERROR'] ?: $e->getMessage();
+					$snapshots[$row['OLT_ID']] = $row;
+				}
 			}
 			return $snapshots;
 		} catch (PDOException $e) {
