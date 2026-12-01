@@ -969,27 +969,35 @@ class customers {
 					$serialOid = $snmp_obj->get_pon_oid($type === 'EPON' ? 'illegal_onu_mac_address_oid' : 'illegal_onu_sn_oid', $type);
 					$timeOid = $snmp_obj->get_pon_oid('illegal_onu_login_time_oid', $type);
 					$output = @$session->walk($serialOid);
+					$emptyColumnError = "/^Error in packet at '\\.?" . preg_quote(ltrim($serialOid, '.'), '/') . "': No Such Instance currently exists at this OID$/";
 					if ($output === false || $session->getErrno() !== 0) {
 						$walkError = $session->getError();
-						$emptyColumnError = "/^Error in packet at '\\.?" . preg_quote(ltrim($serialOid, '.'), '/') . "': No Such Instance currently exists at this OID$/";
-						if ($type === 'XGSPON' && preg_match($emptyColumnError, $walkError)) {
-							// PHP's walk falls back to GET on an empty subtree; confirm with GETNEXT.
-							$next = @$session->getnext(array($serialOid));
-							if (is_array($next) && count($next) === 1 && $session->getErrno() === 0) {
-								$nextOid = ltrim((string) key($next), '.');
-								if ($this->oid_is_after($nextOid, ltrim($serialOid, '.'))) {
-									if (strpos($nextOid, ltrim($serialOid, '.') . '.') !== 0) {
-										continue;
+						if (preg_match($emptyColumnError, $walkError)) {
+							// Empty table: PHP's walk falls back to GET on an empty subtree.
+							// GPON/EPON are treated as confirmed empty; XGSPON needs GETNEXT to confirm.
+							if ($type === 'XGSPON') {
+								$next = @$session->getnext(array($serialOid));
+								if (is_array($next) && count($next) === 1 && $session->getErrno() === 0) {
+									$nextOid = ltrim((string) key($next), '.');
+									if ($this->oid_is_after($nextOid, ltrim($serialOid, '.'))) {
+										if (strpos($nextOid, ltrim($serialOid, '.') . '.') !== 0) {
+											$output = array();
+											$walkError = null;
+										} else {
+											$output = @$session->walk($serialOid);
+											if ($output !== false && $session->getErrno() === 0) {
+												$walkError = null;
+											} else {
+												$walkError = 'retry failed: ' . ($session->getError() ?: 'No successful response.');
+											}
+										}
 									}
-									$output = @$session->walk($serialOid);
-									if ($output !== false && $session->getErrno() === 0) {
-										$walkError = null;
-									} else {
-										$walkError = 'retry failed: ' . ($session->getError() ?: 'No successful response.');
-									}
+								} else {
+									$walkError .= '; GETNEXT verification failed: ' . ($session->getError() ?: 'Invalid response.');
 								}
 							} else {
-								$walkError .= '; GETNEXT verification failed: ' . ($session->getError() ?: 'Invalid response.');
+								$output = array();
+								$walkError = null;
 							}
 						}
 						if ($walkError !== null) {

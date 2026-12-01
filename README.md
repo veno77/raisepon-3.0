@@ -184,7 +184,8 @@ as an ONU or its database assignment may have been partially changed.
 Illegal ONU login times that are unavailable or zero-filled are shown as `N/A`;
 the automatic job does not request login times.
 For XGS-PON, an empty illegal-ONU column is confirmed with SNMP GETNEXT before
-being treated as empty; failed or ambiguous verification is still logged.
+being treated as empty; GPON and EPON table misses are treated as empty without
+confirmation. Failed or ambiguous verification is still logged.
 
 If an OLT has three SNMP requests with no response in one `update_rrd.php` run,
 the poller skips that OLT's remaining ONU reads for the run and continues OLT

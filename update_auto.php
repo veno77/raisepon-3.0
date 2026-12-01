@@ -15,6 +15,34 @@ if (!is_array($rows)) {
 	error_log('Automatic update: illegal ONU scan failed: ' . $rows);
 	exit(1);
 }
+
+// Update the scan cache for each OLT with results or errors
+try {
+	$conn = db_connect::getInstance();
+	$updateStmt = $conn->db->prepare('UPDATE OLT_ONU_INVENTORY SET SNAPSHOT = ?, SCANNED_AT = NOW(), LAST_ERROR = NULL WHERE OLT_ID = ?');
+	$errorStmt = $conn->db->prepare('UPDATE OLT_ONU_INVENTORY SET LAST_ERROR = ?, ATTEMPTED_AT = NOW() WHERE OLT_ID = ?');
+	
+	// Update successful scans
+	foreach ($rows as $oltId => $onus) {
+		$snapshot = json_encode(array_reduce($onus, function ($carry, $onu) {
+			$carry[$onu[0]] = array('slot' => $onu[1], 'port' => $onu[2], 'time' => $onu[3], 'type' => $onu[4]);
+			return $carry;
+		}, array()));
+		$updateStmt->execute(array($snapshot, $oltId));
+	}
+	
+	// Update failed scans with error messages
+	foreach ($scanErrors as $error) {
+		if (preg_match('/^OLT (\d+):/', $error, $matches)) {
+			$oltId = (int) $matches[1];
+			$errorStmt->execute(array($error, $oltId));
+		}
+	}
+} catch (PDOException $e) {
+	error_log('Automatic update: unable to update scan cache: ' . $e->getMessage());
+	$failed = true;
+}
+
 if ($scanErrors) {
 	$failed = true;
 }
