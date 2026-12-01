@@ -300,6 +300,8 @@ try {
 }
 $oltStatusCacheStmt = $db->prepare("INSERT INTO OLT_STATUS_CACHE (OLT_ID, STATUS, POLLED_AT) VALUES (:id, :status, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), TEMPERATURE = IF(VALUES(STATUS) = 'online', TEMPERATURE, NULL), CPU_LOAD = IF(VALUES(STATUS) = 'online', CPU_LOAD, NULL), UPTIME_TICKS = IF(VALUES(STATUS) = 'online', UPTIME_TICKS, NULL), POLLED_AT = VALUES(POLLED_AT)");
 $unknownOnuCacheStmt = $db->prepare("INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) SELECT ID, 'unknown', NULL, NOW() FROM CUSTOMERS WHERE OLT = :olt ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = NULL, POLLED_AT = VALUES(POLLED_AT)");
+$oltInventorySuccessStmt = $db->prepare("INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, LAST_ERROR) VALUES (:id, '{}', NOW(), NULL) ON DUPLICATE KEY UPDATE SCANNED_AT = NOW(), LAST_ERROR = NULL");
+$oltInventoryOfflineStmt = $db->prepare("INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, ATTEMPTED_AT, LAST_ERROR) VALUES (:id, '{}', NOW(), 'OLT offline') ON DUPLICATE KEY UPDATE ATTEMPTED_AT = NOW(), LAST_ERROR = 'OLT offline'");
 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	if ($pollWorkerIp !== null && $row['IP_ADDRESS'] !== $pollWorkerIp) {
 		continue;
@@ -317,6 +319,9 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	$oltStatusCacheStmt->execute(array(':id' => $row['ID'], ':status' => $cacheStatus));
 	if ($cacheStatus === 'offline') {
 		$unknownOnuCacheStmt->execute(array(':olt' => $row['ID']));
+		$oltInventoryOfflineStmt->execute(array(':id' => $row['ID']));
+	} else {
+		$oltInventorySuccessStmt->execute(array(':id' => $row['ID']));
 	}
 }
 
