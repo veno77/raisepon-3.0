@@ -126,6 +126,23 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	}
 }
 
+// Update OLT_ONU_INVENTORY with provisioned ONUs discovered during this sync
+try {
+	$conn = db_connect::getInstance();
+	$inventoryStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) VALUES (?, ?, NOW(), NOW(), NULL) ON DUPLICATE KEY UPDATE SNAPSHOT = VALUES(SNAPSHOT), SCANNED_AT = VALUES(SCANNED_AT), ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = NULL');
+	
+	foreach ($sn_list_full as $oltId => $snList) {
+		$snapshot = json_encode($snList);
+		$inventoryStmt->execute(array($oltId, $snapshot));
+	}
+	
+	// Mark OLTs that were offline
+	$offlineStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) SELECT ID, \'{}\', NULL, NOW(), \'OLT offline or unreachable\' FROM OLT WHERE ID NOT IN (SELECT OLT_ID FROM OLT_ONU_INVENTORY WHERE ATTEMPTED_AT > DATE_SUB(NOW(), INTERVAL 1 MINUTE)) ON DUPLICATE KEY UPDATE SCANNED_AT = NULL, ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = VALUES(LAST_ERROR)');
+	$offlineStmt->execute();
+} catch (PDOException $e) {
+	echo "Warning: unable to update ONU inventory: " . $e->getMessage() . "\n";
+}
+
 //print_r($sn_list_full);
 //print_r($mysql_dump_full);
 

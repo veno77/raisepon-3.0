@@ -156,7 +156,7 @@ RASEPON_DB_PASSWORD=REPLACE_WITH_YOUR_DATABASE_PASSWORD
 RASEPON_JWT_SECRET=REPLACE_WITH_YOUR_RANDOM_SECRET
 
 */15 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_rrd.php >> /var/log/raisepon/update_rrd.log 2>&1
-0 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_data.php >> /var/log/raisepon/update_data.log 2>&1
+*/5 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_data.php >> /var/log/raisepon/update_data.log 2>&1
 * * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_auto.php >> /var/log/raisepon/update_auto.log 2>&1
 0 2 * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_backup.php >> /var/log/raisepon/update_backup.log 2>&1
 ```

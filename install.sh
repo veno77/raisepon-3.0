@@ -179,7 +179,7 @@ systemctl reload apache2
     printf '%s\n' 'RASEPON_DB_HOST=localhost' 'RASEPON_DB_NAME=raisepon' 'RASEPON_DB_USER=raisepon'
     printf 'RASEPON_DB_PASSWORD=%s\nRASEPON_JWT_SECRET=%s\n' "$db_password" "$jwt_secret"
     printf '%s\n' '*/15 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_rrd.php >> /var/log/raisepon/update_rrd.log 2>&1'
-    printf '%s\n' '0 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_data.php >> /var/log/raisepon/update_data.log 2>&1'
+    printf '%s\n' '*/5 * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_data.php >> /var/log/raisepon/update_data.log 2>&1'
     if [ "$enable_auto" -eq 1 ]; then
         printf '%s\n' '* * * * * www-data cd /var/www/html/raisepon-3.0 && /usr/bin/php -f update_auto.php >> /var/log/raisepon/update_auto.log 2>&1'
     fi
