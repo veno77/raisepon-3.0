@@ -110,7 +110,6 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				$line = str_replace("." . $onu_sn_oid . ".", "", $line);
 				$line = explode("\"", $line);
 				$key = trim($line[0]," ");
-				$index = intval($key);
 				$line_profile = $line_profiles[$key];
 				$status = $onu_status[$key];
 				$service_profile = $service_profiles[$key];
@@ -120,8 +119,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				}
 				if ($service_profile == "65535")
 					$service_profile = "";
-				$raw_serial = str_replace(" ", "",$line[1]);
-				$sn_list[$index] = array('serial' => $raw_serial, 'profile' => $line_profile, 'service' => $service_profile, 'desc' => $description);
+				$sn_list[str_replace(" ", "",$line[1])] = array(intval($key), $line_profile, $service_profile, $description);
 			}
 		}
 		$sn_list_full[$olt] = $sn_list;
@@ -348,15 +346,15 @@ try {
 			$snapshot[$ponType] = array();
 		}
 		
-		// Add provisioned ONUs to snapshot, organized by PON type
-		// For now, assume all provisioned ONUs are on the first PON type (GPON)
-		// In production, the PON type should come from the customer's PON assignment
+		// Transform provisioned ONUs to snapshot format
+		// $snList is indexed by serial: {"SERIAL": [index, profile, service, desc]}
+		// We need: {"GPON": {index: "SERIAL_NORMALIZED"}}
 		$primaryType = reset($ponTypes);
 		
-		foreach ($snList as $index => $oluData) {
-			$raw_serial = $oluData['serial'];
+		foreach ($snList as $serial => $oluData) {
+			$index = $oluData[0];  // Extract index from array
 			// Normalize the serial using inventory_identity function
-			$normalized_serial = inventory_identity($raw_serial, $primaryType);
+			$normalized_serial = inventory_identity($serial, $primaryType);
 			if ($normalized_serial !== null && $index > 0) {
 				$snapshot[$primaryType][$index] = $normalized_serial;
 			}
