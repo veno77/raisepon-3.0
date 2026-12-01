@@ -1,8 +1,10 @@
 <?php
 include_once("dbconnect.php");
+include_once("common.php");
 include_once("classes/snmp_class.php");
 include_once("classes/customers_class.php");
 include_once("classes/pon_class.php");
+include_once("classes/onu_inventory.php");
 
 $snmpbulkwalk = "/usr/local/bin/snmpbulkwalk";
 if(!is_file($snmpbulkwalk)) {
@@ -16,6 +18,7 @@ $ip_address_state = array();
 
 $sn_list_full= array();
 $mysql_dump_full = array();
+$olt_model_types = array();
 
 
 
@@ -107,6 +110,9 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			}
 		}
 		$sn_list_full[$olt] = $sn_list;
+		
+		// Store the OLT model type for later use in inventory formatting
+		$olt_model_types[$olt] = $row['TYPE'];
 		try {
 			$result2 = $db->query("SELECT CUSTOMERS.ID as ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, SN, SERVICE_PROFILE.SERVICE_PROFILE_ID, SERVICE_PROFILE.PORTS, SERVICE_PROFILE.HGU, SERVICE_PROFILE.RF, LINE_PROFILE.LINE_PROFILE_ID, OLT.NAME as OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT_MODEL.TYPE, PON.NAME as PON_NAME, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE, PON_ONU_ID from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID LEFT JOIN LINE_PROFILE on SERVICES.LINE_PROFILE_ID=LINE_PROFILE.ID LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where CUSTOMERS.OLT='$olt'");
 		} catch (PDOException $e) {
@@ -126,13 +132,59 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 	}
 }
 
+// Build PON type lookup table for each OLT
+$olt_pon_types = array();
+try {
+	$conn = db_connect::getInstance();
+	$stmt = $conn->db->query('SELECT OLT.ID, CARDS_MODEL.PON_TYPE FROM OLT 
+		LEFT JOIN PON ON OLT.ID = PON.OLT 
+		LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID 
+		WHERE CARDS_MODEL.PON_TYPE IS NOT NULL
+		GROUP BY OLT.ID, CARDS_MODEL.PON_TYPE');
+	foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+		if (!isset($olt_pon_types[$row['ID']])) {
+			$olt_pon_types[$row['ID']] = array();
+		}
+		if (!in_array($row['PON_TYPE'], $olt_pon_types[$row['ID']], true)) {
+			$olt_pon_types[$row['ID']][] = $row['PON_TYPE'];
+		}
+	}
+} catch (PDOException $e) {
+	echo "Warning: unable to load PON types: " . $e->getMessage() . "\n";
+}
+
 // Update OLT_ONU_INVENTORY with provisioned ONUs discovered during this sync
 try {
 	$conn = db_connect::getInstance();
 	$inventoryStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) VALUES (?, ?, NOW(), NOW(), NULL) ON DUPLICATE KEY UPDATE SNAPSHOT = VALUES(SNAPSHOT), SCANNED_AT = VALUES(SCANNED_AT), ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = NULL');
 	
 	foreach ($sn_list_full as $oltId => $snList) {
-		$snapshot = json_encode($snList);
+		$snapshot = array();
+		
+		// Determine PON types supported by this OLT model
+		$oltType = isset($olt_model_types[$oltId]) ? $olt_model_types[$oltId] : 'GPON';
+		if ($oltType === 'XPON') {
+			$supportedTypes = array('GPON', 'EPON');
+		} else {
+			$supportedTypes = array($oltType);
+		}
+		
+		// Initialize all PON types for this OLT
+		foreach ($supportedTypes as $type) {
+			$snapshot[$type] = array();
+		}
+		
+		// Transform serial-based data to PON-type-based data
+		// Use the first supported type (usually GPON); provisioned ONUs should match PON assignments
+		$primaryType = reset($supportedTypes);
+		foreach ($snList as $serial => $onuData) {
+			$index = $onuData[0];
+			if ($index > 0) {
+				$snapshot[$primaryType][$index] = $serial;
+			}
+		}
+		
+		$snapshot = json_encode($snapshot);
 		$inventoryStmt->execute(array($oltId, $snapshot));
 	}
 	
