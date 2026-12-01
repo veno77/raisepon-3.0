@@ -20,15 +20,24 @@ $sn_list_full= array();
 $mysql_dump_full = array();
 $olt_model_types = array();
 
-// Fetch only OLTs that are cached as online to avoid unnecessary SNMP polling of offline OLTs
-// If an OLT has no cached status yet, include it (STATUS IS NULL) to establish initial status
+// Fetch all OLTs, but prioritize online ones for SNMP polling
+// Include OLTs that:
+// 1. Are cached as online (most recent status check)
+// 2. Have never been checked before (STATUS IS NULL)  
+// 3. Haven't been attempted in the last 15 minutes (periodic re-check for offline OLT recovery)
 try {
 	$conn = db_connect::getInstance();
-	$result = $conn->db->query("SELECT OLT.ID, OLT.NAME, MODEL, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, RO, RW, OLT_MODEL.TYPE as TYPE 
+	$result = $conn->db->query("SELECT DISTINCT OLT.ID, OLT.NAME, MODEL, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO, OLT.RW, OLT_MODEL.TYPE as TYPE 
 		FROM OLT 
 		LEFT JOIN OLT_MODEL ON OLT.MODEL=OLT_MODEL.ID 
 		LEFT JOIN OLT_STATUS_CACHE ON OLT.ID=OLT_STATUS_CACHE.OLT_ID 
-		WHERE OLT_STATUS_CACHE.STATUS = 'online' OR OLT_STATUS_CACHE.STATUS IS NULL");
+		WHERE OLT_STATUS_CACHE.STATUS = 'online' 
+		   OR OLT_STATUS_CACHE.STATUS IS NULL 
+		   OR EXISTS (
+			   SELECT 1 FROM OLT_ONU_INVENTORY 
+			   WHERE OLT_ONU_INVENTORY.OLT_ID = OLT.ID 
+			   AND OLT_ONU_INVENTORY.ATTEMPTED_AT < DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+		   )");
 } catch (PDOException $e) {
 	$error = "Connection Failed:" . $e->getMessage() . "\n";
 	return $error;
@@ -318,7 +327,22 @@ if (!empty($difference)){
 	}
 }
 
-
-
+// Update OLT_ONU_INVENTORY with provisioned ONUs discovered during this sync
+try {
+	$conn = db_connect::getInstance();
+	$inventoryStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) VALUES (?, ?, NOW(), NOW(), NULL) ON DUPLICATE KEY UPDATE SNAPSHOT = VALUES(SNAPSHOT), SCANNED_AT = VALUES(SCANNED_AT), ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = NULL');
+	
+	foreach ($sn_list_full as $oltId => $snList) {
+		$snapshot = json_encode($snList);
+		$inventoryStmt->execute(array($oltId, $snapshot));
+	}
+	
+	// Mark OLTs that were offline or not attempted this run
+	$offlineStmt = $conn->db->prepare('INSERT INTO OLT_ONU_INVENTORY (OLT_ID, SNAPSHOT, SCANNED_AT, ATTEMPTED_AT, LAST_ERROR) SELECT ID, \'{}\', NULL, NOW(), \'OLT offline or unreachable\' FROM OLT WHERE ID NOT IN (SELECT OLT_ID FROM OLT_ONU_INVENTORY WHERE ATTEMPTED_AT > DATE_SUB(NOW(), INTERVAL 1 MINUTE)) ON DUPLICATE KEY UPDATE SCANNED_AT = NULL, ATTEMPTED_AT = VALUES(ATTEMPTED_AT), LAST_ERROR = VALUES(LAST_ERROR)');
+	$offlineStmt->execute();
+} catch (PDOException $e) {
+	echo "Warning: unable to update ONU inventory: " . $e->getMessage() . "\n";
+}
 
 ?>
+
