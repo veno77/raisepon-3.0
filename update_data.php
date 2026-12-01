@@ -20,11 +20,15 @@ $sn_list_full= array();
 $mysql_dump_full = array();
 $olt_model_types = array();
 
-
-
+// Fetch only OLTs that are cached as online to avoid unnecessary SNMP polling of offline OLTs
+// If an OLT has no cached status yet, include it (STATUS IS NULL) to establish initial status
 try {
 	$conn = db_connect::getInstance();
-	$result = $conn->db->query("SELECT OLT.ID, OLT.NAME, MODEL, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, RO, RW, OLT_MODEL.TYPE as TYPE from OLT LEFT JOIN OLT_MODEL ON OLT.MODEL=OLT_MODEL.ID");
+	$result = $conn->db->query("SELECT OLT.ID, OLT.NAME, MODEL, INET_NTOA(IP_ADDRESS) as IP_ADDRESS, RO, RW, OLT_MODEL.TYPE as TYPE 
+		FROM OLT 
+		LEFT JOIN OLT_MODEL ON OLT.MODEL=OLT_MODEL.ID 
+		LEFT JOIN OLT_STATUS_CACHE ON OLT.ID=OLT_STATUS_CACHE.OLT_ID 
+		WHERE OLT_STATUS_CACHE.STATUS = 'online' OR OLT_STATUS_CACHE.STATUS IS NULL");
 } catch (PDOException $e) {
 	$error = "Connection Failed:" . $e->getMessage() . "\n";
 	return $error;
