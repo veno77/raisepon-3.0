@@ -218,6 +218,56 @@ class backup {
 		$sql_password = $conn->getPassword();
 		return $sql_password;
 	}
+
+	public function create_database_dump() {
+		$config = raisepon_config();
+		$dumpBinary = is_executable('/usr/local/bin/mysqldump')
+			? '/usr/local/bin/mysqldump'
+			: '/usr/bin/mysqldump';
+		if (!is_executable($dumpBinary)) {
+			throw new RuntimeException('mysqldump is unavailable on the server.');
+		}
+		$tempFile = tempnam(sys_get_temp_dir(), 'raisepon-db-');
+		if ($tempFile === false) {
+			throw new RuntimeException('Unable to allocate a temporary backup file.');
+		}
+		$descriptors = array(
+			0 => array('pipe', 'r'),
+			1 => array('file', $tempFile, 'w'),
+			2 => array('pipe', 'w'),
+		);
+		$process = @proc_open(
+			array(
+				$dumpBinary,
+				'--host=' . $config['db_host'],
+				'--user=' . $config['db_user'],
+				'--single-transaction',
+				'--quick',
+				'--skip-lock-tables',
+				$config['db_name'],
+			),
+			$descriptors,
+			$pipes,
+			null,
+			array('MYSQL_PWD' => $config['db_password']),
+			array('bypass_shell' => true)
+		);
+		if (!is_resource($process)) {
+			@unlink($tempFile);
+			throw new RuntimeException('Unable to start mysqldump.');
+		}
+		fclose($pipes[0]);
+		$errorOutput = stream_get_contents($pipes[2]);
+		fclose($pipes[2]);
+		$exitCode = proc_close($process);
+		$validDump = is_file($tempFile) && filesize($tempFile) > 0;
+		if ($exitCode !== 0 || !$validDump) {
+			@unlink($tempFile);
+			throw new RuntimeException('mysqldump failed: ' . trim($errorOutput));
+		}
+		return $tempFile;
+	}
+
 	function get_data_email() {
 		try {
 			$conn = db_connect::getInstance();

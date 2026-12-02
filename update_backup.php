@@ -37,40 +37,18 @@ foreach ($rows as $row) {
 		}
 	}	
 }
-$sql_username = db_connect::getUsername();
-$sql_password = db_connect::getPassword();
 $date = date("Y-m-d-H-i");
 $name = $date . "_raisepon.sql";
-$filename = "/tmp/" . $date . "_raisepon.sql";
-$dumpBinary = is_executable('/usr/local/bin/mysqldump') ? '/usr/local/bin/mysqldump' : '/usr/bin/mysqldump';
-$config = raisepon_config();
-$descriptors = array(
-	0 => array('pipe', 'r'),
-	1 => array('file', $filename, 'w'),
-	2 => array('pipe', 'w'),
-);
-$dumpProcess = proc_open(
-	array($dumpBinary, '--host=' . $config['db_host'], '--user=' . $sql_username, $config['db_name']),
-	$descriptors,
-	$pipes,
-	null,
-	array('MYSQL_PWD' => $sql_password),
-	array('bypass_shell' => true)
-);
-if (!is_resource($dumpProcess)) {
-	error_log('Unable to start database backup process.');
-	exit('Unable to create database backup.');
-}
-fclose($pipes[0]);
-$dumpError = stream_get_contents($pipes[2]);
-fclose($pipes[2]);
-$dumpExitCode = proc_close($dumpProcess);
-if ($dumpExitCode !== 0 || !is_file($filename) || filesize($filename) === 0) {
-	error_log('Database backup failed: ' . $dumpError);
-	@unlink($filename);
-	exit('Unable to create database backup.');
-}
 $backup_obj = new backup();
+try {
+	$filename = $backup_obj->create_database_dump();
+} catch (RuntimeException $e) {
+	error_log('Database backup failed: ' . $e->getMessage());
+	exit('Unable to create database backup.');
+}
+register_shutdown_function(function () use ($filename) {
+	@unlink($filename);
+});
 $rows = $backup_obj->build_table_email(); 
 foreach ($rows as $row) {
 	if ($row['ID'] != "NULL") {

@@ -237,6 +237,13 @@ Then restart rsyslog:
 sudo systemctl restart rsyslog
 ```
 
+Administrators can generate and download a complete database SQL dump from the
+**Backups** page. The dump is created on demand with `mysqldump`, streamed to the
+browser, and then deleted from the server. The database password is passed via
+`MYSQL_PWD` rather than command-line arguments. The web server account must be
+able to execute `/usr/local/bin/mysqldump` or `/usr/bin/mysqldump` and must have
+the database privileges required for a dump.
+
 ## Upgrade an existing database
 
 Back up the database and stop polling before upgrading. Check for duplicate

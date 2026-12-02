@@ -102,6 +102,27 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <div class="container">
 	<div class="text-center">
 		<div class="page-header">
+			<h2>RAISEPON Database SQL Backup</h2>
+		</div>
+	</div>
+	<?php if ((int) $user_class >= 9) { ?>
+		<div class="alert alert-info">
+			Download a full SQL dump of the Raisepon database. The download is generated on demand and is not retained on the server.
+		</div>
+		<div class="text-center">
+			<form action="database_backup_download.php" method="post">
+				<input type="hidden" name="csrf_token" value="<?php echo raisepon_escape(csrf_token()); ?>">
+				<button class="btn btn-primary" type="submit">DOWNLOAD DATABASE SQL</button>
+			</form>
+		</div>
+	<?php } else { ?>
+		<div class="alert alert-warning">Database SQL download is available to administrators only.</div>
+	<?php } ?>
+</div>
+
+<div class="container">
+	<div class="text-center">
+		<div class="page-header">
 			<h2>OLT Startup-Config Backup FTP Configuration</h2>
 		</div>
 	</div>
