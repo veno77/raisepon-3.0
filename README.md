@@ -198,6 +198,17 @@ ONU status is read with one SNMP walk per OLT and PON type per run rather than o
 GET per ONU. An ONU missing from the walk (or a failed walk) falls back to a single
 GET. Only ONUs reported online are polled for optical power and Ethernet counters.
 
+To diagnose aggregate ONU traffic counters, run the poller with
+`RASEPON_DEBUG_ONU_TRAFFIC=1`. The log includes the requested OID/value pair,
+PON type, raw PHP value type, and the exact RRD update string. Optionally set
+`RASEPON_DEBUG_ONU_SN` to one serial number to limit output:
+
+```sh
+sudo -u www-data \
+  RASEPON_DEBUG_ONU_TRAFFIC=1 RASEPON_DEBUG_ONU_SN=RCMG12345678 \
+  php -f /var/www/html/raisepon-3.0/update_rrd.php
+```
+
 `update_rrd.php` starts one worker process per OLT IP to poll that OLT's ONUs, so
 OLTs are polled in parallel while each OLT is only ever polled by one process. The
 main process handles OLT/PON graphs meanwhile, waits for the workers, and holds the
