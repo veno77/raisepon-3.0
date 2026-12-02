@@ -404,8 +404,8 @@ foreach ($pendingOnuRows as $row) {
 		}
 		$catv_input_id = $index_2;
 	}
-	$total_input_traffic = 0;
-	$total_output_traffic = 0;
+	$traffic_in_oid = null;
+	$traffic_out_oid = null;
 	if ($row['PON_TYPE'] == "XGSPON") {
 		$interface_pon = "010";
 		$slot = str_pad(decbin($row['SLOT_ID']),5, "0", STR_PAD_LEFT);
@@ -421,6 +421,10 @@ foreach ($pendingOnuRows as $row) {
 
 	if ($row['PON_TYPE'] == "EPON") {
 		$index_2 = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
+	}
+	if ($row['PON_TYPE'] !== "XGSPON") {
+		$traffic_in_oid = get_oid_cached("ifHCInOctets", "OLT") . "." . $big_onu_id;
+		$traffic_out_oid = get_oid_cached("ifHCOutOctets", "OLT") . "." . $big_onu_id;
 	}
 	$olt_ip_address = $row["IP_ADDRESS"];
 	$error = "0";
@@ -484,6 +488,27 @@ foreach ($pendingOnuRows as $row) {
 				}
 			}
 			if ($status == "1") {
+				$trafficValues = snmp_get_multi_safe(
+					$row['IP_ADDRESS'],
+					$row['RO'],
+					array($traffic_in_oid, $traffic_out_oid)
+				);
+				$totalInputTraffic = is_scalar($trafficValues[0] ?? null)
+					&& preg_match('/^\d+$/D', (string) $trafficValues[0])
+					? (string) $trafficValues[0]
+					: 'U';
+				$totalOutputTraffic = is_scalar($trafficValues[1] ?? null)
+					&& preg_match('/^\d+$/D', (string) $trafficValues[1])
+					? (string) $trafficValues[1]
+					: 'U';
+				if ($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') {
+					update_rrd_log("Invalid ONU traffic counters for $ip_address oids=$traffic_in_oid,$traffic_out_oid");
+				}
+				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
+				if ($ret == 0) {
+					update_rrd_log('ONU traffic RRD update failed: ' . rrd_error());
+				}
+
 				$octets_in_ethernet = get_oid_cached("uni_octets_in_ethernet_oid", $row['PON_TYPE']) . ".";
 				$octets_out_ethernet = get_oid_cached("uni_octets_out_ethernet_oid", $row['PON_TYPE']) . ".";
 				//Onu Power

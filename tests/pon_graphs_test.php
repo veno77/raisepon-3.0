@@ -123,6 +123,9 @@ if (isset($argv[1])) {
                 }
                 return $result;
             }
+            if ($isOnu && strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.1.') === 0) {
+                return array('.' . $oids[0] => '123', '.' . $oids[1] => '456');
+            }
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0)) {
                 if (in_array($scenario, array('poll-onu-counters-fail', 'poll-onu-timeout-circuit'), true) ||
@@ -300,6 +303,10 @@ if (isset($argv[1])) {
             throw new RuntimeException('Invalid or missing unicast counter handling');
         }
         if ($isOnu) {
+            $expectedTraffic = $portType === 'XGSPON' ? array('N:123:456') : array('N:0:17637031');
+            if (($rrdUpdates['TESTONU_traffic.rrd'] ?? array()) !== $expectedTraffic) {
+                throw new RuntimeException('ONU aggregate traffic was not updated');
+            }
             $ethernetRequests = array_values(array_filter($snmpRequests, function ($request) {
                 return is_array($request) &&
                     (strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
