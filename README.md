@@ -209,6 +209,10 @@ sudo -u www-data \
   php -f /var/www/html/raisepon-3.0/update_rrd.php
 ```
 
+For an ONU that does not reach the aggregate counters, the same mode
+also logs the configured slot/port/ONU, expected SNMP index, status walk indexes,
+and fallback status result.
+
 `update_rrd.php` starts one worker process per OLT IP to poll that OLT's ONUs, so
 OLTs are polled in parallel while each OLT is only ever polled by one process. The
 main process handles OLT/PON graphs meanwhile, waits for the workers, and holds the

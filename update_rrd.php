@@ -464,8 +464,34 @@ foreach ($pendingOnuRows as $row) {
 			$status_base_oid = get_oid_cached("onu_status_oid", $row['PON_TYPE']);
 			$status_oid = $status_base_oid . "." . $big_onu_id;
 			$status = onu_status_from_walk($row['IP_ADDRESS'], $row['RO'], $row['PON_TYPE'], $status_base_oid, $big_onu_id);
+			$debugTraffic = debug_onu_traffic_enabled($sn);
+			if ($debugTraffic) {
+				$statusKey = $ip_address . '|' . $pon_type;
+				$statusIndexes = isset($onu_status_walks[$statusKey])
+					? array_keys($onu_status_walks[$statusKey])
+					: array();
+				update_rrd_log('ONU status debug: ' . json_encode(array(
+					'sn' => $sn,
+					'olt' => $ip_address,
+					'pon_type' => $pon_type,
+					'configured_slot' => $row['SLOT_ID'],
+					'configured_port' => $row['PORT_ID'],
+					'configured_onu' => $row['PON_ONU_ID'],
+					'expected_index' => $big_onu_id,
+					'status_oid' => $status_oid,
+					'walk_status' => $status === false ? null : (string) $status,
+					'walk_indexes' => $statusIndexes,
+				), JSON_UNESCAPED_SLASHES));
+			}
 			if ($status === false && empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
 				$status = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $status_oid);
+				if ($debugTraffic) {
+					update_rrd_log('ONU status fallback debug: ' . json_encode(array(
+						'sn' => $sn,
+						'status_oid' => $status_oid,
+						'fallback_status' => $status === false ? null : (string) $status,
+					), JSON_UNESCAPED_SLASHES));
+				}
 			}
 			$statusCode = in_array((string) $status, array('1', '2', '3'), true) ? (string) $status : 'unknown';
 			$offlineReason = null;
