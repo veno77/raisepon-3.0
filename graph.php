@@ -239,21 +239,33 @@ if ($_GET) {
 				}
 			}
 
-			$ret = rrd_graph($rrd_traffic, $opts);
-			$ret = rrd_graph($rrd_traffic_week, $opts2);
-			$ret = rrd_graph($rrd_traffic_month, $opts3);
-			$ret = rrd_graph($rrd_traffic_year, $opts4);
-
-			if( !is_array($ret) )
-			{
-			$err = rrd_error();
-			echo "rrd_graph() ERROR: $err\n";
+			$graphError = null;
+			if (!is_file($rrd_name)) {
+				$graphError = 'Traffic data has not been collected for this ONU metric yet.';
+			} else {
+				$graphJobs = array(
+					array($rrd_traffic, $opts),
+					array($rrd_traffic_week, $opts2),
+					array($rrd_traffic_month, $opts3),
+					array($rrd_traffic_year, $opts4),
+				);
+				foreach ($graphJobs as $graphJob) {
+					$ret = rrd_graph($graphJob[0], $graphJob[1]);
+					if (!is_array($ret)) {
+						$graphError = rrd_error();
+						break;
+					}
+				}
 			}
 		}
 	print '<section class="rp-expanded-graphs" aria-label="Expanded ONU graphs">';
 	print '<h3>ONU ' . htmlspecialchars((string) $pon_onu_id, ENT_QUOTES, 'UTF-8') . ' graph history</h3>';
-	foreach (array($rrd_traffic_url, $rrd_traffic_url_week, $rrd_traffic_url_month, $rrd_traffic_url_year) as $graphUrl) {
-		print '<p><img class="rp-expanded-graph" src="rrd/' . rawurlencode($graphUrl) . '" alt="' . htmlspecialchars((string) $type, ENT_QUOTES, 'UTF-8') . ' graph"></p>';
+	if ($graphError !== null) {
+		print '<div class="alert alert-warning">Graph unavailable: ' . htmlspecialchars($graphError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</div>';
+	} else {
+		foreach (array($rrd_traffic_url, $rrd_traffic_url_week, $rrd_traffic_url_month, $rrd_traffic_url_year) as $graphUrl) {
+			print '<p><img class="rp-expanded-graph" src="rrd/' . rawurlencode($graphUrl) . '" alt="' . htmlspecialchars((string) $type, ENT_QUOTES, 'UTF-8') . ' graph"></p>';
+		}
 	}
 	print '</section>';
 	}

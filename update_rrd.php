@@ -19,7 +19,10 @@ function debug_onu_traffic_enabled($serial) {
 		return false;
 	}
 	$filter = getenv('RASEPON_DEBUG_ONU_SN');
-	return $filter === false || $filter === '' || strcasecmp((string) $filter, (string) $serial) === 0;
+	$normalize = function ($value) {
+		return preg_replace('/[^A-Z0-9]/i', '', strtoupper((string) $value));
+	};
+	return $filter === false || $filter === '' || $normalize($filter) === $normalize($serial);
 }
 
 $pollStartedAt = microtime(true);
@@ -360,9 +363,12 @@ $debugOnuFilter = getenv('RASEPON_DEBUG_ONU_SN');
 $debugOnuEnabled = strtolower((string) getenv('RASEPON_DEBUG_ONU_TRAFFIC'));
 if (in_array($debugOnuEnabled, array('1', 'true', 'yes', 'on'), true)) {
 	$debugMatches = array();
+	$normalizeSerial = function ($value) {
+		return preg_replace('/[^A-Z0-9]/i', '', strtoupper((string) $value));
+	};
 	foreach ($pendingOnuRows as $debugRow) {
 		if ($debugOnuFilter === false || $debugOnuFilter === '' ||
-			strcasecmp((string) $debugOnuFilter, (string) $debugRow['SN']) === 0) {
+			$normalizeSerial($debugOnuFilter) === $normalizeSerial($debugRow['SN'])) {
 			$debugMatches[] = array(
 				'sn' => $debugRow['SN'],
 				'olt' => $debugRow['IP_ADDRESS'],
@@ -376,10 +382,14 @@ if (in_array($debugOnuEnabled, array('1', 'true', 'yes', 'on'), true)) {
 			);
 		}
 	}
+	$debugDatabase = $db->query('SELECT DATABASE() AS name, @@hostname AS host, @@port AS port')->fetch(PDO::FETCH_ASSOC);
 	update_rrd_log('ONU debug selection: ' . json_encode(array(
 		'filter' => $debugOnuFilter === false ? null : $debugOnuFilter,
 		'matches' => $debugMatches,
 		'total_rows' => count($pendingOnuRows),
+		'configured_host' => getenv('RASEPON_DB_HOST') ?: 'localhost',
+		'configured_database' => getenv('RASEPON_DB_NAME') ?: 'raisepon',
+		'connected_database' => $debugDatabase ?: null,
 	), JSON_UNESCAPED_SLASHES));
 }
 if ($pollWorkerIp !== null) {
