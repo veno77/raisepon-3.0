@@ -356,6 +356,32 @@ $onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) 
 // One worker process per OLT IP polls that OLT's ONUs, so OLTs run in parallel
 // while each OLT is still polled sequentially by a single process.
 $pendingOnuRows = $result->fetchAll(PDO::FETCH_ASSOC);
+$debugOnuFilter = getenv('RASEPON_DEBUG_ONU_SN');
+$debugOnuEnabled = strtolower((string) getenv('RASEPON_DEBUG_ONU_TRAFFIC'));
+if (in_array($debugOnuEnabled, array('1', 'true', 'yes', 'on'), true)) {
+	$debugMatches = array();
+	foreach ($pendingOnuRows as $debugRow) {
+		if ($debugOnuFilter === false || $debugOnuFilter === '' ||
+			strcasecmp((string) $debugOnuFilter, (string) $debugRow['SN']) === 0) {
+			$debugMatches[] = array(
+				'sn' => $debugRow['SN'],
+				'olt' => $debugRow['IP_ADDRESS'],
+				'pon_type' => $debugRow['PON_TYPE'],
+				'slot' => $debugRow['SLOT_ID'],
+				'port' => $debugRow['PORT_ID'],
+				'onu' => $debugRow['PON_ONU_ID'],
+				'olt_state' => isset($ip_address_state[$debugRow['IP_ADDRESS']])
+					? $ip_address_state[$debugRow['IP_ADDRESS']]
+					: 'unknown',
+			);
+		}
+	}
+	update_rrd_log('ONU debug selection: ' . json_encode(array(
+		'filter' => $debugOnuFilter === false ? null : $debugOnuFilter,
+		'matches' => $debugMatches,
+		'total_rows' => count($pendingOnuRows),
+	), JSON_UNESCAPED_SLASHES));
+}
 if ($pollWorkerIp !== null) {
 	$pendingOnuRows = array_values(array_filter($pendingOnuRows, function ($onuRow) use ($pollWorkerIp) {
 		return $onuRow['IP_ADDRESS'] === $pollWorkerIp;
@@ -558,19 +584,9 @@ foreach ($pendingOnuRows as $row) {
 				if ($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') {
 					update_rrd_log("Invalid ONU traffic counters for $ip_address oids=$traffic_in_oid,$traffic_out_oid");
 				}
-				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
-				if ($debugTraffic) {
-					update_rrd_log('ONU traffic RRD debug: ' . json_encode(array(
-						'sn' => $sn,
-						'rrd' => basename($rrd_traffic),
-						'update' => "N:$totalInputTraffic:$totalOutputTraffic",
-						'success' => (bool) $ret,
-						'rrd_last' => function_exists('rrd_last') ? @rrd_last($rrd_traffic) : null,
-					), JSON_UNESCAPED_SLASHES));
-				}
-				if ($ret == 0) {
-					update_rrd_log('ONU traffic RRD update failed: ' . rrd_error());
-				}
+				$uniInputTraffic = 0;
+				$uniOutputTraffic = 0;
+				$uniTrafficComplete = (int) $row['PORTS'] > 0;
 
 				$octets_in_ethernet = get_oid_cached("uni_octets_in_ethernet_oid", $row['PON_TYPE']) . ".";
 				$octets_out_ethernet = get_oid_cached("uni_octets_out_ethernet_oid", $row['PON_TYPE']) . ".";
@@ -682,7 +698,11 @@ foreach ($pendingOnuRows as $row) {
 							$in = is_scalar($in) && preg_match('/^\d+$/D', (string) $in) ? $in : 'U';
 							$out = is_scalar($out) && preg_match('/^\d+$/D', (string) $out) ? $out : 'U';
 							if ($in === 'U' || $out === 'U') {
+								$uniTrafficComplete = false;
 								update_rrd_log("Invalid ONU Ethernet counters for $ip_address oids=" . $oidChunk[$counterIndex] . ',' . $oidChunk[$counterIndex + 1]);
+							} else {
+								$uniInputTraffic += (int) $in;
+								$uniOutputTraffic += (int) $out;
 							}
 							$rrdIndex = $firstPort + $portOffset;
 							$ret = rrd_update($ethernetRrdFiles[$rrdIndex], array("N:$in:$out"));
@@ -691,6 +711,29 @@ foreach ($pendingOnuRows as $row) {
 							}
 						}
 					}
+				}
+				$trafficSource = 'aggregate';
+				if ($hgu !== "Yes" && $uniTrafficComplete) {
+					$totalInputTraffic = (string) $uniInputTraffic;
+					$totalOutputTraffic = (string) $uniOutputTraffic;
+					$trafficSource = 'uni-sum';
+				}
+				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
+				if ($debugTraffic) {
+					update_rrd_log('ONU traffic RRD debug: ' . json_encode(array(
+						'sn' => $sn,
+						'rrd' => basename($rrd_traffic),
+						'source' => $trafficSource,
+						'aggregate' => array($trafficValues[0] ?? null, $trafficValues[1] ?? null),
+						'uni_sum' => array($uniInputTraffic, $uniOutputTraffic),
+						'uni_complete' => $uniTrafficComplete,
+						'update' => "N:$totalInputTraffic:$totalOutputTraffic",
+						'success' => (bool) $ret,
+						'rrd_last' => function_exists('rrd_last') ? @rrd_last($rrd_traffic) : null,
+					), JSON_UNESCAPED_SLASHES));
+				}
+				if ($ret == 0) {
+					update_rrd_log('ONU traffic RRD update failed: ' . rrd_error());
 				}
 			}
 		}

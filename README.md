@@ -197,6 +197,9 @@ default 30 seconds) if the run is still within `RASEPON_ONU_RETRY_BUDGET`
 ONU status is read with one SNMP walk per OLT and PON type per run rather than one
 GET per ONU. An ONU missing from the walk (or a failed walk) falls back to a single
 GET. Only ONUs reported online are polled for optical power and Ethernet counters.
+For non-HGU ONUs, aggregate traffic is calculated from all valid UNI-port
+octet counters. The device/IF-MIB aggregate is retained as a fallback when the
+UNI-port set is unavailable or incomplete.
 
 To diagnose aggregate ONU traffic counters, run the poller with
 `RASEPON_DEBUG_ONU_TRAFFIC=1`. The log includes the requested OID/value pair,

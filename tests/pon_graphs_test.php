@@ -303,8 +303,15 @@ if (isset($argv[1])) {
             throw new RuntimeException('Invalid or missing unicast counter handling');
         }
         if ($isOnu) {
-            $expectedTraffic = $portType === 'XGSPON' ? array('N:123:456') : array('N:0:17637031');
-            if (($rrdUpdates['TESTONU_traffic.rrd'] ?? array()) !== $expectedTraffic) {
+            $trafficUpdates = $rrdUpdates['TESTONU_traffic.rrd'] ?? array();
+            if ($scenario === 'poll-onu-status-fail') {
+                $expectedTraffic = array();
+            } elseif (in_array($scenario, array('poll-onu-partial', 'poll-onu-counters-fail', 'poll-onu-hgu'), true)) {
+                $expectedTraffic = array('N:0:17637031');
+            } else {
+                $expectedTraffic = array('N:123:456');
+            }
+            if ($trafficUpdates !== $expectedTraffic) {
                 throw new RuntimeException('ONU aggregate traffic was not updated');
             }
             $ethernetRequests = array_values(array_filter($snmpRequests, function ($request) {
