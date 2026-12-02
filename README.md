@@ -210,6 +210,14 @@ IF-MIB traffic and packet counters using the PON interface index. RRD rate graph
 need at least two successful polls before traffic appears; unsupported or failed
 counter reads are logged rather than recorded as zero.
 
+Administrators can populate missing PON rows from the **PON Configuration**
+page with **Discover PON ports**. Discovery is limited to OLTs that are not
+cached as offline and only creates ports approved by the preview form. Existing
+ports are never changed or deleted. A slot reuses its existing card model; a
+new slot requires an explicit model choice when SNMP cannot identify a unique
+card capacity. Apply `migrations/2026_pon_location_unique.sql` before using
+this workflow to reject duplicate OLT/slot/port rows concurrently.
+
 For XGS-PON OLTs, temperature polling discovers and graphs all available sensors.
 The OLT summary uses the `Environment` sensor when exactly one exists; otherwise
 the summary temperature is unavailable and the poller logs the ambiguity.

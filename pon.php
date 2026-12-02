@@ -10,8 +10,38 @@ if ($user_class < "6")
 	exit();
 
 $pon_obj = new pon();
+$discoveredPorts = array();
+$discoveryInserted = null;
+$discoveryError = null;
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
+	if ((int) $user_class < 9 && in_array($pon_obj->getSubmit(), array('DISCOVER', 'IMPORT'), true)) {
+		http_response_code(403);
+		exit('Administrator access is required for PON discovery.');
+	}
+	if ($pon_obj->getSubmit() == "DISCOVER") {
+		try {
+			$discoveredPorts = $pon_obj->discover_pon_ports();
+		} catch (Throwable $e) {
+			$discoveryError = $e->getMessage();
+		}
+	}
+
+	if ($pon_obj->getSubmit() == "IMPORT") {
+		$selectedModels = isset($_POST['discovered_card_model']) && is_array($_POST['discovered_card_model'])
+			? $_POST['discovered_card_model']
+			: array();
+		try {
+			$discoveryInserted = $pon_obj->import_discovered_pons($selectedModels);
+		} catch (Throwable $e) {
+			$discoveryError = $e->getMessage();
+		}
+		try {
+			$discoveredPorts = $pon_obj->discover_pon_ports();
+		} catch (Throwable $e) {
+			$discoveryError = $discoveryError ?: $e->getMessage();
+		}
+	}
 
 	// ADD PON PORT
 	if ($pon_obj->getSubmit() == "ADD") {
@@ -77,11 +107,16 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 						<?php
 						$rows = $pon_obj->get_from_olt();
 						foreach ($rows as $row) { 
-										print "<option value=\"" . $row['ID'] ."\">" . $row['NAME'] . "</option>";
+							$selected = (string) $pon_obj->getOlt() === (string) $row['ID'] ? ' selected' : '';
+							print '<option value="' . (int) $row['ID'] . '"' . $selected . '>' .
+								raisepon_escape($row['NAME']) . '</option>';
 						}
 						?>
 						</select>
 						<button class="btn btn-basic" type="submit" name="SUBMIT" value="LOAD">LOAD</button>
+						<?php if ((int) $user_class >= 9) { ?>
+							<button class="btn btn-primary" type="submit" name="SUBMIT" value="DISCOVER">DISCOVER PON PORTS</button>
+						<?php } ?>
 					</div>
 				</form>
 			</div>
@@ -92,6 +127,105 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <?php
 if (!empty($pon_obj->getOlt())) {
 	
+?>
+<?php
+if ($discoveryError !== null) {
+?>
+<div class="container">
+	<div class="alert alert-danger"><?php echo raisepon_escape($discoveryError); ?></div>
+</div>
+<?php
+}
+if ($discoveryInserted !== null) {
+?>
+<div class="container">
+	<div class="alert alert-success"><?php echo (int) $discoveryInserted; ?> PON port(s) added from SNMP.</div>
+</div>
+<?php
+}
+if ($discoveredPorts) {
+	$newPortCount = 0;
+	foreach ($discoveredPorts as $discoveredPort) {
+		if (!$discoveredPort['exists']) {
+			$newPortCount++;
+		}
+	}
+?>
+<div class="container">
+	<div class="panel panel-info">
+		<div class="panel-heading"><strong>SNMP PON discovery</strong></div>
+		<div class="panel-body">
+			<p>
+				<?php echo count($discoveredPorts); ?> interface(s) discovered.
+				Existing database rows are unchanged. Select a card model for each ambiguous new slot before importing.
+			</p>
+		</div>
+		<form action="pon.php" method="post">
+			<input type="hidden" name="olt" value="<?php echo (int) $pon_obj->getOlt(); ?>">
+			<div class="table-responsive">
+				<table class="table table-bordered table-condensed table-hover">
+					<thead>
+						<tr>
+							<th>Status</th>
+							<th>Type</th>
+							<th>Slot</th>
+							<th>Port</th>
+							<th>SNMP index</th>
+							<th>Name</th>
+							<th>Card model</th>
+						</tr>
+					</thead>
+					<tbody>
+					<?php foreach ($discoveredPorts as $discoveredPort) { ?>
+						<tr class="<?php echo $discoveredPort['exists'] ? 'success' : 'warning'; ?>">
+							<td><?php echo $discoveredPort['exists'] ? 'Existing' : 'New'; ?></td>
+							<td><?php echo raisepon_escape($discoveredPort['type']); ?></td>
+							<td><?php echo (int) $discoveredPort['slot']; ?></td>
+							<td><?php echo (int) $discoveredPort['port']; ?></td>
+							<td><?php echo (int) $discoveredPort['index']; ?></td>
+							<td><?php echo raisepon_escape($discoveredPort['name']); ?></td>
+							<td>
+								<?php
+								$slotKey = $discoveredPort['type'] . ':' . $discoveredPort['slot'];
+								if ($discoveredPort['exists']) {
+									echo 'Existing';
+									if (isset($discoveredPort['existing_type']) && $discoveredPort['existing_type'] !== $discoveredPort['type']) {
+										echo ' (conflict: ' . raisepon_escape($discoveredPort['existing_type']) . ')';
+									}
+								} elseif ($discoveredPort['card_model_id']) {
+									echo 'Automatic';
+									echo '<input type="hidden" name="discovered_card_model[' . raisepon_escape($slotKey) . ']" value="' . (int) $discoveredPort['card_model_id'] . '">';
+								} elseif ($discoveredPort['slot_error']) {
+									echo '<span class="text-danger">' . raisepon_escape($discoveredPort['slot_error']) . '</span>';
+								} elseif ($discoveredPort['candidates']) {
+									echo '<select class="form-control" name="discovered_card_model[' . raisepon_escape($slotKey) . ']" required>';
+									echo '<option value="">Select card model</option>';
+									foreach ($discoveredPort['candidates'] as $candidate) {
+										echo '<option value="' . (int) $candidate['ID'] . '">' .
+											raisepon_escape($candidate['NAME']) .
+											' (' . (int) $candidate['PORTS'] . ' ports)</option>';
+									}
+									echo '</select>';
+								} else {
+									echo '<span class="text-danger">No compatible card model</span>';
+								}
+								?>
+							</td>
+						</tr>
+					<?php } ?>
+					</tbody>
+				</table>
+			</div>
+			<div class="panel-footer text-center">
+				<button class="btn btn-success" type="submit" name="SUBMIT" value="IMPORT" <?php echo $newPortCount ? '' : 'disabled'; ?>>
+					IMPORT NEW PON PORTS
+				</button>
+			</div>
+		</form>
+	</div>
+</div>
+<?php
+}
 ?>
 <div class="container">
 	<div class="text-center">
