@@ -48,11 +48,42 @@ if (strpos(inventory_sync_result($row, $cache)[1], '(stale)') === false) {
 $row['PON_OLT_ID'] = 3;
 expect_inventory(inventory_sync_result($row, $cache)[0], 'Unknown');
 
+$eponIndex = type2id(3, 1, 2);
+$eponSnapshot = inventory_parse_walk(
+    $oid,
+    'EPON',
+    array('.' . $oid . '.' . $eponIndex => 'Hex-STRING: 54 76 B2 D2 EA 4F')
+);
+$eponRow = array(
+    'OLT_ID' => 1, 'PON_ID' => 2, 'PON_OLT_ID' => 1,
+    'SLOT_ID' => 3, 'PORT_ID' => 1, 'PON_ONU_ID' => 2,
+    'PON_TYPE' => 'EPON', 'SN' => '5476b2d2ea4f',
+);
+$eponCache = array(
+    'SCANNED_AT' => date('Y-m-d H:i:s'),
+    'LAST_ERROR' => null,
+    'snapshot' => array('EPON' => $eponSnapshot),
+);
+expect_inventory(inventory_sync_result($eponRow, $eponCache)[0], 'OK');
+$eponRow['SN'] = '5476B2D2EA40';
+expect_inventory(inventory_sync_result($eponRow, $eponCache)[0], 'Mismatch');
+
 $customers = array(
     array('ID' => '1', 'SN' => 'RCMG12345678', 'OLT_ID' => 1, 'SLOT_ID' => 1, 'PORT_ID' => 2, 'PON_ONU_ID' => 7, 'PON_TYPE' => 'GPON'),
     array('ID' => '2', 'SN' => 'OTHER', 'OLT_ID' => 2, 'SLOT_ID' => 1, 'PORT_ID' => 2, 'PON_ONU_ID' => 8, 'PON_TYPE' => 'GPON'),
 );
 $indexes = inventory_customer_indexes($customers);
+$eponCustomers = array(array(
+    'ID' => '4', 'SN' => '5476:b2:d2:ea:4f', 'OLT_ID' => 1,
+    'SLOT_ID' => 3, 'PORT_ID' => 1, 'PON_ONU_ID' => 2, 'PON_TYPE' => 'EPON',
+));
+expect_inventory(
+    inventory_classify(
+        'EPON', '5476B2D2EA4F', 1, 3, 1, 2,
+        inventory_customer_indexes($eponCustomers), false
+    ),
+    'OK'
+);
 expect_inventory(inventory_classify('GPON', 'RCMG12345678', 1, 1, 2, 7, $indexes, false), 'OK');
 expect_inventory(inventory_classify('GPON', 'NEW', 1, 1, 2, 8, $indexes, false), 'Missing from database');
 expect_inventory(inventory_classify('GPON', 'OTHER', 1, 1, 2, 8, $indexes, false), 'Location conflict');
