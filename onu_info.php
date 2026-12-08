@@ -728,6 +728,7 @@ where CUSTOMERS.ID = '$customer_id'");
 			
 			$rrd_name = dirname(__FILE__) . "/rrd/" . $sn . "_traffic.rrd";
 			$rrd_power = dirname(__FILE__) . "/rrd/" . $sn . "_power.rrd";
+			$rrd_traffic_gif = dirname(__FILE__) . "/rrd/" . $sn . "_traffic.gif";
 
 			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=b/s", "--title=Daily Traffic",
 			"DEF:inoctets=$rrd_name:input:AVERAGE",
@@ -819,12 +820,20 @@ where CUSTOMERS.ID = '$customer_id'");
 //			$broadcast_url =  $sn . "_broadcast.gif";
 //			$multicast_url =  $sn . "_multicast.gif";
 			$rrd_power_url = $sn . "_power.gif";
-//			$rrd_traffic = dirname(__FILE__) . "/rrd/" . $sn . "_traffic.gif";
 			$rrd_power = dirname(__FILE__) . "/rrd/" . $sn . "_power.gif";
 //			$unicast = dirname(__FILE__) . "/rrd/" . $sn . "_unicast.gif";
 //			$broadcast = dirname(__FILE__) . "/rrd/" . $sn . "_broadcast.gif";
 //			$multicast = dirname(__FILE__) . "/rrd/" . $sn . "_multicast.gif";
-//			$ret = rrd_graph($rrd_traffic, $opts);
+			$trafficGraphReady = false;
+			if (is_file($rrd_name)) {
+				$trafficResult = rrd_graph($rrd_traffic_gif, $opts);
+				$trafficGraphReady = is_array($trafficResult);
+				if (!$trafficGraphReady) {
+					$trafficGraphError = rrd_error();
+				}
+			} else {
+				$trafficGraphError = 'Traffic data has not been collected yet.';
+			}
 			$ret = rrd_graph($rrd_power, $opts4);
 //			$ret = rrd_graph($unicast, $unicast_opts);
 //			$ret = rrd_graph($broadcast, $broadcast_opts);
@@ -839,6 +848,16 @@ where CUSTOMERS.ID = '$customer_id'");
 
 		}
 		print '<div class="rp-graphs-grid">';
+		$trafficLabel = 'ONU traffic';
+		print '<figure class="rp-graph"><figcaption>' . $trafficLabel . '</figcaption>';
+		if (!empty($trafficGraphReady)) {
+			print '<button type="button" class="rp-graph-open" aria-label="Open ONU traffic graph" onclick="graph(' . (int) $customer_id . ', \'traffic\');">';
+			print '<img src="rrd/' . rawurlencode($rrd_traffic_url) . '" alt="ONU traffic chart" loading="lazy">';
+			print '</button>';
+		} else {
+			print '<div class="alert alert-warning">' . htmlspecialchars(isset($trafficGraphError) ? $trafficGraphError : 'Traffic graph unavailable.', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</div>';
+		}
+		print '</figure>';
 		if ($hgu !== "Yes") {
 			for ($i=1; $i <= $ports; $i++) {
 				$name = ${$i."_url"};

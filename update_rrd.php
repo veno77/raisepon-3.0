@@ -451,6 +451,11 @@ foreach ($pendingOnuRows as $row) {
 	}
 	$traffic_in_oid = null;
 	$traffic_out_oid = null;
+	if ($row['PON_TYPE'] == "GPON") {
+		$traffic_id = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
+		$traffic_in_oid = get_oid_cached("gponRmtOnuDevTxOct", "GPON") . "." . $traffic_id;
+		$traffic_out_oid = get_oid_cached("gponRmtOnuDevRxOct", "GPON") . "." . $traffic_id;
+	}
 	if ($row['PON_TYPE'] == "XGSPON") {
 		$interface_pon = "010";
 		$slot = str_pad(decbin($row['SLOT_ID']),5, "0", STR_PAD_LEFT);
@@ -459,15 +464,16 @@ foreach ($pendingOnuRows as $row) {
 		$onu_port_id = str_pad(decbin("1"), 8, "0", STR_PAD_LEFT);
 		$index_2 = bindec($interface_pon . $slot . $pon_port . $onu_id . $onu_port_id);
 		$catv_input_id = $snmp_obj->RmtOnuIntId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID'], "1");
-		$traffic_id = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
-		$traffic_in_oid = get_oid_cached("gponRmtOnuDevTxOctV", "XGSPON") . "." . $traffic_id;
-		$traffic_out_oid = get_oid_cached("gponRmtOnuDevRxOctV", "XGSPON") . "." . $traffic_id;
+		$traffic_pon_index = $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']);
+		$traffic_index = $traffic_pon_index . "." . $row['PON_ONU_ID'];
+		$traffic_in_oid = get_oid_cached("gponRmtOnuXDevTxOct", "XGSPON") . "." . $traffic_index;
+		$traffic_out_oid = get_oid_cached("gponRmtOnuXDevRxOct", "XGSPON") . "." . $traffic_index;
 	}
 
 	if ($row['PON_TYPE'] == "EPON") {
 		$index_2 = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
 	}
-	if ($row['PON_TYPE'] !== "XGSPON") {
+	if ($row['PON_TYPE'] === "EPON") {
 		$traffic_in_oid = get_oid_cached("ifHCInOctets", "OLT") . "." . $big_onu_id;
 		$traffic_out_oid = get_oid_cached("ifHCOutOctets", "OLT") . "." . $big_onu_id;
 	}
@@ -722,18 +728,12 @@ foreach ($pendingOnuRows as $row) {
 						}
 					}
 				}
-				$trafficSource = 'aggregate';
-				if ($hgu !== "Yes" && $uniTrafficComplete) {
-					$totalInputTraffic = (string) $uniInputTraffic;
-					$totalOutputTraffic = (string) $uniOutputTraffic;
-					$trafficSource = 'uni-sum';
-				}
 				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
 				if ($debugTraffic) {
 					update_rrd_log('ONU traffic RRD debug: ' . json_encode(array(
 						'sn' => $sn,
 						'rrd' => basename($rrd_traffic),
-						'source' => $trafficSource,
+						'source' => $row['PON_TYPE'] === 'EPON' ? 'if-mib' : 'per-onu',
 						'aggregate' => array($trafficValues[0] ?? null, $trafficValues[1] ?? null),
 						'uni_sum' => array($uniInputTraffic, $uniOutputTraffic),
 						'uni_complete' => $uniTrafficComplete,

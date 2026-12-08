@@ -123,7 +123,12 @@ if (isset($argv[1])) {
                 }
                 return $result;
             }
-            if ($isOnu && strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.1.') === 0) {
+            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.') === 0 ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0)) {
+                if ($scenario === 'poll-onu-counters-fail') {
+                    $this->error = 'Mock timeout';
+                    return false;
+                }
                 return array('.' . $oids[0] => '123', '.' . $oids[1] => '456');
             }
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
@@ -304,15 +309,36 @@ if (isset($argv[1])) {
         }
         if ($isOnu) {
             $trafficUpdates = $rrdUpdates['TESTONU_traffic.rrd'] ?? array();
-            if ($scenario === 'poll-onu-status-fail') {
-                $expectedTraffic = array();
-            } elseif (in_array($scenario, array('poll-onu-partial', 'poll-onu-counters-fail', 'poll-onu-hgu'), true)) {
-                $expectedTraffic = array('N:0:17637031');
-            } else {
-                $expectedTraffic = array('N:123:456');
+            $multiOnuScenario = in_array($scenario, array(
+                'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk'
+            ), true);
+            if (!$multiOnuScenario) {
+                if ($scenario === 'poll-onu-status-fail') {
+                    $expectedTraffic = array();
+                } elseif ($portType === 'EPON') {
+                    $expectedTraffic = array('N:0:17637031');
+                } elseif ($scenario === 'poll-onu-counters-fail') {
+                    $expectedTraffic = array('N:U:U');
+                } else {
+                    $expectedTraffic = array('N:123:456');
+                }
+                if ($trafficUpdates !== $expectedTraffic) {
+                    throw new RuntimeException('ONU aggregate traffic was not updated');
+                }
             }
-            if ($trafficUpdates !== $expectedTraffic) {
-                throw new RuntimeException('ONU aggregate traffic was not updated');
+            if (!$multiOnuScenario && !in_array($scenario, array('poll-onu-status-fail', 'poll-onu-epon'), true)) {
+                $aggregateRequests = array_values(array_filter($snmpRequests, function ($request) {
+                    return is_array($request) &&
+                        (strpos($request[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.') === 0 ||
+                         strpos($request[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0);
+                }));
+                $expectedAggregateOid = $portType === 'XGSPON'
+                    ? '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.2686484481.100'
+                    : '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.' .
+                        ($scenario === 'poll-onu-low' ? '10100010' : '10100100');
+                if (count($aggregateRequests) !== 1 || $aggregateRequests[0][0] !== $expectedAggregateOid) {
+                    throw new RuntimeException('Incorrect per-ONU aggregate counter OID: ' . json_encode($aggregateRequests));
+                }
             }
             $ethernetRequests = array_values(array_filter($snmpRequests, function ($request) {
                 return is_array($request) &&
@@ -384,7 +410,11 @@ if (isset($argv[1])) {
             }
         }
         $batched = array_values(array_filter($snmpRequests, function ($request) {
-            return is_array($request) && strpos($request[0], '1.3.6.1.2.1.31.1.1.1.') === 0;
+            global $index;
+            $indexSuffix = '.' . $index;
+            return is_array($request) &&
+                strpos($request[0], '1.3.6.1.2.1.31.1.1.1.') === 0 &&
+                substr($request[0], -strlen($indexSuffix)) === $indexSuffix;
         }));
         if (count($batched[0]) !== 8 ||
             $batched[0][0] !== '1.3.6.1.2.1.31.1.1.1.6.' . $index ||
