@@ -22,6 +22,13 @@ if (isset($argv[1])) {
                 $rows = array(array('NAME' => 'PON B', 'SLOT_ID' => 1, 'PORT_ID' => 2));
             } elseif (strpos($this->sql, 'SELECT ID, NAME FROM OLT') !== false) {
                 $rows = array(array('ID' => '1', 'NAME' => 'OLT A'));
+            } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN') !== false) {
+                $rows = array(array(
+                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
+                    'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL',
+                    'IP_ADDRESS' => null, 'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES',
+                    'STATE_RF' => null, 'PORTS' => null,
+                ));
             } elseif (strpos($this->sql, 'FROM CUSTOMERS') !== false) {
                 $rows = array(array(
                     'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'SERVICE_NAME' => '',
@@ -143,6 +150,7 @@ foreach (array('load', 'search', 'unassigned') as $scenario) {
     $html = implode("\n", $output);
     $output = array();
     assert_return($status === 0 && strpos($html, 'name="submit_page" value="' . strtoupper($scenario) . '"') !== false, "$scenario modal context missing");
+    assert_return(strpos($html, 'name="reapply_service" value="YES" checked') !== false, "$scenario modal does not reapply service by default");
     if ($scenario === 'load') {
         assert_return(strpos($html, 'name="offline" value=""') !== false, 'Modal status filter changed');
     }

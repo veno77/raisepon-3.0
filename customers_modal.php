@@ -156,7 +156,7 @@ $customers_obj = new customers();
 	<div class="col-md-8">
 		<div class="form-group">
 			<p class="help-block">Changing or reapplying the service deletes and recreates the ONU on the OLT, temporarily interrupting service.</p>
-			<label><input type="checkbox" name="reapply_service" value="YES"> Reapply the selected service on the OLT</label>
+			<label><input type="checkbox" name="reapply_service" value="YES" checked> Reapply the selected service on the OLT</label>
 		</div>
 	</div>
 </div>
