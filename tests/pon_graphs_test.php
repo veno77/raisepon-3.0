@@ -178,7 +178,8 @@ if (isset($argv[1])) {
             if ($oid === '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7') {
                 $GLOBALS['snmpRequests'][] = $oid;
                 if ($scenario === 'poll-onu-gpon-unsupported') {
-                    return array();
+                    $this->error = 'No Such Object';
+                    return false;
                 }
                 $rows = array();
                 foreach (array(1, 2, 3, 4, 5, 10, 100) as $onuId) {
@@ -390,6 +391,12 @@ if (isset($argv[1])) {
                 if ($scenario === 'poll-onu-gpon-unsupported') {
                     if (count($aggregateRequests) !== 0) {
                         throw new RuntimeException('Unsupported GPON traffic row was polled directly');
+                    }
+                    $trafficWalks = array_filter($snmpRequests, function ($request) {
+                        return $request === '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7';
+                    });
+                    if (count($trafficWalks) !== 1) {
+                        throw new RuntimeException('Unsupported GPON traffic walk was not cached');
                     }
                 } elseif (count($aggregateRequests) !== 1 || $aggregateRequests[0][0] !== $expectedAggregateOid) {
                     throw new RuntimeException('Incorrect per-ONU aggregate counter OID: ' . json_encode($aggregateRequests));

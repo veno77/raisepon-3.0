@@ -309,7 +309,8 @@ function gpon_traffic_index_available($ip, $community, $statsOid, $onuIndex) {
     if (!array_key_exists($key, $gpon_traffic_index_walks)) {
         $walk = snmp_walk_safe($ip, $community, $statsOid);
         if (!is_array($walk)) {
-            return null;
+            $gpon_traffic_index_walks[$key] = array();
+            return false;
         }
         $indexes = array();
         $prefix = ltrim($statsOid, '.') . '.';
@@ -672,8 +673,6 @@ foreach ($pendingOnuRows as $row) {
 						$row['RO'],
 						$trafficOids
 					);
-				} elseif ($debugTraffic) {
-					update_rrd_log("GPON ONU traffic row unavailable for $ip_address index=$traffic_id; using port counters if available.");
 				}
 				$debugTraffic = debug_onu_traffic_enabled($sn);
 				if ($debugTraffic) {
@@ -884,14 +883,17 @@ foreach ($pendingOnuRows as $row) {
 					}
 				}
 				$trafficSource = $row['PON_TYPE'] === 'EPON' ? 'if-mib' : 'per-onu';
-				if ($uniTrafficComplete &&
+				$usingUniFallback = $uniTrafficComplete &&
 					(($totalInputTraffic === '0' && $totalOutputTraffic === '0' &&
 						($uniInputTraffic !== 0 || $uniOutputTraffic !== 0)) ||
-					 $totalInputTraffic === 'U' || $totalOutputTraffic === 'U')) {
+						$totalInputTraffic === 'U' || $totalOutputTraffic === 'U');
+				if ($usingUniFallback) {
 					$totalInputTraffic = (string) $uniInputTraffic;
 					$totalOutputTraffic = (string) $uniOutputTraffic;
 					$trafficSource = 'uni-sum-fallback';
-					update_rrd_log("Using ONU UNI counters for $ip_address because device counters are zero or unavailable.");
+					if ($debugTraffic) {
+						update_rrd_log("Using ONU UNI counters for $ip_address because device counters are zero or unavailable.");
+					}
 				}
 				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
 				if ($debugTraffic) {
