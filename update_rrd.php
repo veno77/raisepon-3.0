@@ -96,6 +96,7 @@ $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
 $xgspon_ethernet_index_walks = array();
+$gpon_traffic_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
 $onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
 $onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
@@ -299,6 +300,29 @@ function xgspon_ethernet_indexes($ip, $community, $statsOid, $ponIfIndex, $onuId
     }
     sort($result, SORT_NATURAL);
     return $result;
+}
+
+function gpon_traffic_index_available($ip, $community, $statsOid, $onuIndex) {
+    global $gpon_traffic_index_walks;
+
+    $key = $ip . '|' . $community . '|' . $statsOid;
+    if (!array_key_exists($key, $gpon_traffic_index_walks)) {
+        $walk = snmp_walk_safe($ip, $community, $statsOid);
+        if (!is_array($walk)) {
+            return null;
+        }
+        $indexes = array();
+        $prefix = ltrim($statsOid, '.') . '.';
+        foreach ($walk as $oid => $value) {
+            $oid = ltrim((string) $oid, '.');
+            if (strpos($oid, $prefix) === 0) {
+                $indexes[substr($oid, strlen($prefix))] = true;
+            }
+        }
+        $gpon_traffic_index_walks[$key] = $indexes;
+    }
+
+    return array_key_exists((string) $onuIndex, $gpon_traffic_index_walks[$key]);
 }
 
 function xgspon_temperature_readings($ip, $community) {
@@ -632,11 +656,25 @@ foreach ($pendingOnuRows as $row) {
 			}
 			if ($status == "1") {
 				$trafficOids = array($traffic_in_oid, $traffic_out_oid);
-				$trafficValues = snmp_get_multi_safe(
-					$row['IP_ADDRESS'],
-					$row['RO'],
-					$trafficOids
-				);
+				$trafficIndexAvailable = true;
+				if ($row['PON_TYPE'] === 'GPON') {
+					$trafficIndexAvailable = gpon_traffic_index_available(
+						$row['IP_ADDRESS'],
+						$row['RO'],
+						get_oid_cached("gponRmtOnuDevTxOct", "GPON"),
+						$traffic_id
+					);
+				}
+				$trafficValues = array('U', 'U');
+				if ($row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true) {
+					$trafficValues = snmp_get_multi_safe(
+						$row['IP_ADDRESS'],
+						$row['RO'],
+						$trafficOids
+					);
+				} elseif ($debugTraffic) {
+					update_rrd_log("GPON ONU traffic row unavailable for $ip_address index=$traffic_id; using port counters if available.");
+				}
 				$debugTraffic = debug_onu_traffic_enabled($sn);
 				if ($debugTraffic) {
 					$debugValues = array();
@@ -663,7 +701,8 @@ foreach ($pendingOnuRows as $row) {
 					&& preg_match('/^\d+$/D', (string) $trafficValues[1])
 					? (string) $trafficValues[1]
 					: 'U';
-				if ($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') {
+				if (($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') &&
+					($row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true)) {
 					update_rrd_log("Invalid ONU traffic counters for $ip_address oids=$traffic_in_oid,$traffic_out_oid");
 				}
 				$uniInputTraffic = 0;
@@ -846,12 +885,13 @@ foreach ($pendingOnuRows as $row) {
 				}
 				$trafficSource = $row['PON_TYPE'] === 'EPON' ? 'if-mib' : 'per-onu';
 				if ($uniTrafficComplete &&
-					$totalInputTraffic === '0' && $totalOutputTraffic === '0' &&
-					($uniInputTraffic !== 0 || $uniOutputTraffic !== 0)) {
+					(($totalInputTraffic === '0' && $totalOutputTraffic === '0' &&
+						($uniInputTraffic !== 0 || $uniOutputTraffic !== 0)) ||
+					 $totalInputTraffic === 'U' || $totalOutputTraffic === 'U')) {
 					$totalInputTraffic = (string) $uniInputTraffic;
 					$totalOutputTraffic = (string) $uniOutputTraffic;
 					$trafficSource = 'uni-sum-fallback';
-					update_rrd_log("Using ONU UNI counters for $ip_address because device counters are zero.");
+					update_rrd_log("Using ONU UNI counters for $ip_address because device counters are zero or unavailable.");
 				}
 				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
 				if ($debugTraffic) {

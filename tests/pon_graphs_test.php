@@ -175,6 +175,17 @@ if (isset($argv[1])) {
                 }
                 return array('.' . $oid . '.2686484481.100.1' => '1');
             }
+            if ($oid === '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                if ($scenario === 'poll-onu-gpon-unsupported') {
+                    return array();
+                }
+                $rows = array();
+                foreach (array(1, 2, 3, 4, 5, 10, 100) as $onuId) {
+                    $rows['.' . $oid . '.' . (10100000 + $onuId)] = '0';
+                }
+                return $rows;
+            }
             if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2') {
                 $GLOBALS['snmpRequests'][] = $oid;
                 if (in_array($scenario, array('poll-onu-hgu', 'poll-onu-xgs-hgu'), true)) {
@@ -340,6 +351,8 @@ if (isset($argv[1])) {
                     $expectedTraffic = array('N:0:17637031');
                 } elseif ($scenario === 'poll-onu-counters-fail') {
                     $expectedTraffic = array('N:U:U');
+                } elseif ($scenario === 'poll-onu-gpon-unsupported') {
+                    $expectedTraffic = array('N:123:456');
                 } elseif ($scenario === 'poll-onu-xgs-hgu') {
                     $expectedTraffic = array('N:0:0');
                 } else {
@@ -374,7 +387,11 @@ if (isset($argv[1])) {
                     ? '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.2686484481.100'
                     : '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.' .
                         ($scenario === 'poll-onu-low' ? '10100010' : '10100100');
-                if (count($aggregateRequests) !== 1 || $aggregateRequests[0][0] !== $expectedAggregateOid) {
+                if ($scenario === 'poll-onu-gpon-unsupported') {
+                    if (count($aggregateRequests) !== 0) {
+                        throw new RuntimeException('Unsupported GPON traffic row was polled directly');
+                    }
+                } elseif (count($aggregateRequests) !== 1 || $aggregateRequests[0][0] !== $expectedAggregateOid) {
                     throw new RuntimeException('Incorrect per-ONU aggregate counter OID: ' . json_encode($aggregateRequests));
                 }
             }
@@ -637,7 +654,7 @@ if (isset($argv[1])) {
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
-    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
+    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-gpon-unsupported', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
