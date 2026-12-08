@@ -9,7 +9,7 @@ if (isset($argv[1])) {
     }
     $isOnu = strpos($scenario, 'poll-onu-') === 0;
     $portType = in_array($scenario, array('poll-epon', 'poll-onu-epon'), true) ? 'EPON' :
-        (($isOnu && $scenario !== 'poll-onu-xgs') ||
+        (($isOnu && !in_array($scenario, array('poll-onu-xgs', 'poll-onu-xgs-rf-missing'), true)) ||
         in_array($scenario, array('poll-gpon', 'detail-gpon', 'view-gpon'), true) ? 'GPON' : 'XGSPON');
     $index = $portType === 'XGSPON' ? '2686484481' : '65';
     $testPonIndex = $index;
@@ -93,7 +93,7 @@ if (isset($argv[1])) {
                 if ($scenario === 'view-status-failure' && $oids === '1.3.6.1.4.1.8886.2.1.1.21.0') {
                     return false;
                 }
-                if ($scenario === 'poll-onu-rf-missing' &&
+                if (in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) &&
                     (strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.') === 0 ||
                      strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0)) {
                     return false;
@@ -166,6 +166,13 @@ if (isset($argv[1])) {
         }
         public function walk($oid) {
             global $index, $scenario;
+            if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.4') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                if ($scenario === 'poll-onu-xgs-rf-missing') {
+                    return array();
+                }
+                return array('.' . $oid . '.2686484481.100.1' => '1');
+            }
             if ($oid === '1.3.6.1.4.1.8886.2.11.15.2.1.15') {
                 if (in_array($scenario, array('poll-temp-walk-failure', 'view-temp-walk-failure'), true)) { return false; }
                 if (in_array($scenario, array('poll-temp-empty', 'view-temp-empty'), true)) { return array(); }
@@ -261,7 +268,7 @@ if (isset($argv[1])) {
                 return new GraphResult(array(array(
                     'ID' => 10, 'SN' => 'TESTONU', 'PORTS' => $scenario === 'poll-onu-partial' ? 2 : 1,
                     'HGU' => $scenario === 'poll-onu-hgu' ? 'Yes' : 'No',
-                    'RF' => $scenario === 'poll-onu-rf-missing' ? 'Yes' : 'No',
+                    'RF' => in_array($scenario, array('poll-onu-xgs', 'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) ? 'Yes' : 'No',
                     'IP_ADDRESS' => '192.0.2.1', 'RO' => 'mock', 'PON_TYPE' => $portType,
                     'SLOT_ID' => 1, 'PORT_ID' => 1, 'PON_ONU_ID' => $scenario === 'poll-onu-low' ? 10 : 100,
                 )));
@@ -331,11 +338,18 @@ if (isset($argv[1])) {
                     throw new RuntimeException('ONU aggregate traffic was not updated');
                 }
                 if ($scenario === 'poll-onu-rf-missing') {
-                    $expectedRfOid = $portType === 'XGSPON'
+                    $rfOid = $portType === 'XGSPON'
                         ? '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.2686484481.100.1'
                         : '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.815406369';
-                    if (!in_array($expectedRfOid, $snmpRequests, true)) {
+                    if (!in_array($rfOid, $snmpRequests, true)) {
                         throw new RuntimeException('Incorrect RF power OID or index');
+                    }
+                }
+                if ($scenario === 'poll-onu-xgs-rf-missing') {
+                    $rfOid = '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.2686484481.100.1';
+                    if (in_array($rfOid, $snmpRequests, true) ||
+                        !in_array('1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.4', $snmpRequests, true)) {
+                        throw new RuntimeException('Unavailable XGSPON CATV row was polled directly');
                     }
                 }
             }
@@ -395,7 +409,8 @@ if (isset($argv[1])) {
             } else {
                 $onuIndex = $scenario === 'poll-onu-low' ? '10110001' :
                     ($scenario === 'poll-onu-epon' ? '10200001' :
-                    ($scenario === 'poll-onu-xgs' ? '1090806785' : '815406369'));
+                    (in_array($scenario, array('poll-onu-xgs', 'poll-onu-xgs-rf-missing'), true)
+                        ? '1090806785' : '815406369'));
                 $inOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.' :
                     '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.';
                 $outOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.23.' :
@@ -418,7 +433,10 @@ if (isset($argv[1])) {
                 $power = $rrdUpdates['TESTONU_power.rrd'] ?? array();
                 $recvPower = $scenario === 'poll-onu-epon' ? '1.76' : '0';
                 $expectedPower = $scenario === 'poll-onu-power-fail' ? array() :
-                    array('N:' . $recvPower . ':-20:' . ($scenario === 'poll-onu-rf-missing' ? 'U' : '0'));
+                    array('N:' . $recvPower . ':-20:' . (
+                        in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true)
+                            ? 'U' : ($scenario === 'poll-onu-xgs' ? '100' : '0')
+                    ));
                 if ($power !== $expectedPower) { throw new RuntimeException('Incorrect ONU power update'); }
             }
         }
@@ -605,7 +623,7 @@ if (isset($argv[1])) {
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
-    'poll-onu-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
+    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',

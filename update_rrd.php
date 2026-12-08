@@ -94,6 +94,7 @@ $ip_address_state = array();
 $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
+$xgspon_rf_status_walks = array();
 $snmp_timeout_pause_threshold = 3;
 $onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
 $onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
@@ -233,6 +234,39 @@ function onu_status_from_walk($ip, $community, $ponType, $statusOid, $onuIndex) 
     }
 
     return $onu_status_walks[$key][(string) $onuIndex] ?? false;
+}
+
+function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
+    global $xgspon_rf_status_walks;
+
+    $key = $ip . '|' . $community . '|' . $statusOid;
+    if (!array_key_exists($key, $xgspon_rf_status_walks)) {
+    	$walk = snmp_walk_safe($ip, $community, $statusOid);
+    	if (!is_array($walk)) {
+    		return null;
+    	}
+    	$indexes = array();
+    	$prefix = ltrim($statusOid, '.') . '.';
+    	foreach ($walk as $oid => $value) {
+    		$oid = ltrim((string) $oid, '.');
+    		if (strpos($oid, $prefix) === 0) {
+    			$indexes[substr($oid, strlen($prefix))] = $value;
+    		}
+    	}
+    	$xgspon_rf_status_walks[$key] = $indexes;
+    }
+
+    $rfIndex = (string) $rfIndex;
+    if (array_key_exists($rfIndex, $xgspon_rf_status_walks[$key])) {
+    	return $rfIndex;
+    }
+    $onuPrefix = substr($rfIndex, 0, strrpos($rfIndex, '.') + 1);
+    foreach ($xgspon_rf_status_walks[$key] as $availableIndex => $value) {
+    	if (strpos((string) $availableIndex, $onuPrefix) === 0) {
+    		return (string) $availableIndex;
+    	}
+    }
+    return false;
 }
 
 function xgspon_temperature_readings($ip, $community) {
@@ -618,9 +652,32 @@ foreach ($pendingOnuRows as $row) {
 				$powerValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $powerOids);
 				$oltRxRaw = isset($powerValues[0]) ? $powerValues[0] : false;
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
-				$rfPowerRaw = $rf == "Yes"
-					? snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid)
-					: '0';
+				$rfPowerRaw = '0';
+				$rfPowerReadAttempted = false;
+				if ($rf == "Yes") {
+					$rfAvailable = true;
+					if ($row['PON_TYPE'] == "XGSPON") {
+						$rfStatusOid = get_oid_cached("onu_rf_status_oid", "XGSPON");
+						$rfAvailable = xgspon_rf_index_available(
+							$row['IP_ADDRESS'],
+							$row['RO'],
+							$rfStatusOid,
+							$catv_input_id
+						);
+					}
+					if (is_string($rfAvailable)) {
+						$catv_input_id = $rfAvailable;
+						$rf_input_power_oid = get_oid_cached("onu_rf_rx_power_oid", "XGSPON") . "." . $catv_input_id;
+					}
+					if ($rfAvailable === false || $rfAvailable === null) {
+						$rfPowerRaw = 'U';
+						$rfReason = $rfAvailable === null ? 'could not be discovered' : 'is unavailable';
+						update_rrd_log("ONU CATV row $rfReason for $ip_address index=$catv_input_id; RF power not polled.");
+					} else {
+						$rfPowerReadAttempted = true;
+						$rfPowerRaw = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid);
+					}
+				}
 				$olt_rx_power = is_numeric($oltRxRaw) ? round($oltRxRaw / 10, 4) : false;
 				if (!is_numeric($oltRxRaw) || !is_numeric($recvPowerRaw)) {
 					update_rrd_log("Invalid ONU optical power for $ip_address oids=$olt_rx_power_oid,$recv_power_oid");
@@ -639,7 +696,7 @@ foreach ($pendingOnuRows as $row) {
 
 					if ($rf == "Yes") {
 						$rf_input_power = is_numeric($rfPowerRaw) ? $rfPowerRaw : 'U';
-						if ($rf_input_power === 'U') {
+						if ($rf_input_power === 'U' && $rfPowerReadAttempted) {
 							update_rrd_log("Invalid ONU RF power for $ip_address oid=$rf_input_power_oid");
 						}
 						if ($rf_input_power !== 'U' && $row['PON_TYPE'] == "EPON")
