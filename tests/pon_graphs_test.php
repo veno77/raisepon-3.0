@@ -9,7 +9,7 @@ if (isset($argv[1])) {
     }
     $isOnu = strpos($scenario, 'poll-onu-') === 0;
     $portType = in_array($scenario, array('poll-epon', 'poll-onu-epon'), true) ? 'EPON' :
-        (($isOnu && !in_array($scenario, array('poll-onu-xgs', 'poll-onu-xgs-rf-missing'), true)) ||
+        (($isOnu && !in_array($scenario, array('poll-onu-xgs', 'poll-onu-xgs-rf-missing', 'poll-onu-xgs-hgu'), true)) ||
         in_array($scenario, array('poll-gpon', 'detail-gpon', 'view-gpon'), true) ? 'GPON' : 'XGSPON');
     $index = $portType === 'XGSPON' ? '2686484481' : '65';
     $testPonIndex = $index;
@@ -175,6 +175,13 @@ if (isset($argv[1])) {
                 }
                 return array('.' . $oid . '.2686484481.100.1' => '1');
             }
+            if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                if (in_array($scenario, array('poll-onu-hgu', 'poll-onu-xgs-hgu'), true)) {
+                    return array();
+                }
+                return array('.' . $oid . '.2686484481.100.1' => '0');
+            }
             if ($oid === '1.3.6.1.4.1.8886.2.11.15.2.1.15') {
                 if (in_array($scenario, array('poll-temp-walk-failure', 'view-temp-walk-failure'), true)) { return false; }
                 if (in_array($scenario, array('poll-temp-empty', 'view-temp-empty'), true)) { return array(); }
@@ -269,7 +276,7 @@ if (isset($argv[1])) {
                 }
                 return new GraphResult(array(array(
                     'ID' => 10, 'SN' => 'TESTONU', 'PORTS' => $scenario === 'poll-onu-partial' ? 2 : 1,
-                    'HGU' => $scenario === 'poll-onu-hgu' ? 'Yes' : 'No',
+                    'HGU' => in_array($scenario, array('poll-onu-hgu', 'poll-onu-xgs-hgu'), true) ? 'Yes' : 'No',
                     'RF' => in_array($scenario, array('poll-onu-xgs', 'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) ? 'Yes' : 'No',
                     'IP_ADDRESS' => '192.0.2.1', 'RO' => 'mock', 'PON_TYPE' => $portType,
                     'SLOT_ID' => 1, 'PORT_ID' => 1, 'PON_ONU_ID' => $scenario === 'poll-onu-low' ? 10 : 100,
@@ -333,6 +340,8 @@ if (isset($argv[1])) {
                     $expectedTraffic = array('N:0:17637031');
                 } elseif ($scenario === 'poll-onu-counters-fail') {
                     $expectedTraffic = array('N:U:U');
+                } elseif ($scenario === 'poll-onu-xgs-hgu') {
+                    $expectedTraffic = array('N:0:0');
                 } else {
                     $expectedTraffic = array('N:123:456');
                 }
@@ -407,7 +416,7 @@ if (isset($argv[1])) {
                 if ($requested !== $expected) {
                     throw new RuntimeException('Deferred ONUs were not retried after the cool-down');
                 }
-            } elseif (in_array($scenario, array('poll-onu-status-fail', 'poll-onu-hgu'), true)) {
+            } elseif (in_array($scenario, array('poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu'), true)) {
                 if ($ethernetRequests) { throw new RuntimeException('Unexpected ONU Ethernet poll'); }
             } else {
                 $onuIndex = $scenario === 'poll-onu-low' ? '10110001' :
@@ -628,7 +637,7 @@ if (isset($argv[1])) {
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
-    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-epon', 'poll-onu-xgs',
+    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',

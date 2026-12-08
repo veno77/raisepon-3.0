@@ -95,6 +95,7 @@ $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
+$xgspon_ethernet_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
 $onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
 $onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
@@ -267,6 +268,37 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
     	}
     }
     return false;
+}
+
+function xgspon_ethernet_indexes($ip, $community, $statsOid, $ponIfIndex, $onuId) {
+    global $xgspon_ethernet_index_walks;
+
+    $key = $ip . '|' . $community . '|' . $statsOid;
+    if (!array_key_exists($key, $xgspon_ethernet_index_walks)) {
+        $walk = snmp_walk_safe($ip, $community, $statsOid);
+        if (!is_array($walk)) {
+            return null;
+        }
+        $indexes = array();
+        $prefix = ltrim($statsOid, '.') . '.';
+        foreach ($walk as $oid => $value) {
+            $oid = ltrim((string) $oid, '.');
+            if (strpos($oid, $prefix) === 0) {
+                $indexes[] = substr($oid, strlen($prefix));
+            }
+        }
+        $xgspon_ethernet_index_walks[$key] = $indexes;
+    }
+
+    $onuPrefix = $ponIfIndex . '.' . $onuId . '.';
+    $result = array();
+    foreach ($xgspon_ethernet_index_walks[$key] as $index) {
+        if (strpos($index, $onuPrefix) === 0) {
+            $result[] = $index;
+        }
+    }
+    sort($result, SORT_NATURAL);
+    return $result;
 }
 
 function xgspon_temperature_readings($ip, $community) {
@@ -726,12 +758,39 @@ foreach ($pendingOnuRows as $row) {
 					}
 					$ethernetRrdFiles = array();
 					$ethernetCounterOids = array();
-					for ($i=1; $i <= $row['PORTS']; $i++) {
+					$ethernetIndexes = array();
+					if ($row['PON_TYPE'] === "XGSPON") {
+						$discoveredIndexes = xgspon_ethernet_indexes(
+							$row['IP_ADDRESS'],
+							$row['RO'],
+							rtrim($octets_in_ethernet, '.'),
+							$traffic_pon_index,
+							$row['PON_ONU_ID']
+						);
+						if ($discoveredIndexes === null) {
+							$uniTrafficComplete = false;
+						} else {
+							$ethernetIndexes = $discoveredIndexes;
+							$uniTrafficComplete = $ethernetIndexes !== array();
+							if (!$uniTrafficComplete) {
+								update_rrd_log("ONU Ethernet rows unavailable for $ip_address index=$traffic_pon_index." .
+									$row['PON_ONU_ID'] . "; aggregate traffic fallback not available.");
+							}
+						}
+					} else {
+						for ($i = 1; $i <= (int) $row['PORTS']; $i++) {
+							$ethernetIndexes[] = $i;
+						}
+					}
+					foreach ($ethernetIndexes as $ethernetIndex) {
+						$ethernetIndex = (string) $ethernetIndex;
+						$dot = strrpos($ethernetIndex, '.');
+						$i = (int) ($dot === false ? $ethernetIndex : substr($ethernetIndex, $dot + 1));
 						$ethernet_id = $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'] * 1000 + $i;
 						if ($row['PON_TYPE'] == "GPON")
 							$ethernet_id = $index_2 + $i - 1;
 						if ($row['PON_TYPE'] == "XGSPON")
-							$ethernet_id = $traffic_pon_index . "." . $row['PON_ONU_ID'] . "." . $i;
+							$ethernet_id = $ethernetIndex;
 						$octets_ethernet = dirname(__FILE__) . "/rrd/" . $sn . "_" . $i . ".rrd";
 						if(!is_file($octets_ethernet)) {
 							$opts = array( "--step", "300", "--start", "0",
