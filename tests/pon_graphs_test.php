@@ -134,9 +134,11 @@ if (isset($argv[1])) {
                     $this->error = 'Mock timeout';
                     return false;
                 }
-                return array('.' . $oids[0] => '123', '.' . $oids[1] => '456');
+                $value = strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0 ? '0' : '123';
+                return array('.' . $oids[0] => $value, '.' . $oids[1] => $value === '0' ? '0' : '456');
             }
-            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.') === 0 ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0)) {
                 if (in_array($scenario, array('poll-onu-counters-fail', 'poll-onu-timeout-circuit'), true) ||
                     ($scenario === 'poll-onu-timeout-retry' && ++$GLOBALS['retryFailures'] <= 3)) {
@@ -369,7 +371,8 @@ if (isset($argv[1])) {
             }
             $ethernetRequests = array_values(array_filter($snmpRequests, function ($request) {
                 return is_array($request) &&
-                    (strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+                    (strpos($request[0], '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.') === 0 ||
+                     strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
                      strpos($request[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0);
             }));
             if ($scenario === 'poll-onu-timeout-circuit') {
@@ -410,11 +413,13 @@ if (isset($argv[1])) {
                 $onuIndex = $scenario === 'poll-onu-low' ? '10110001' :
                     ($scenario === 'poll-onu-epon' ? '10200001' :
                     (in_array($scenario, array('poll-onu-xgs', 'poll-onu-xgs-rf-missing'), true)
-                        ? '1090806785' : '815406369'));
+                        ? '2686484481.100.1' : '815406369'));
                 $inOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.' :
-                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.';
+                    ($portType === 'XGSPON' ? '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.' :
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.');
                 $outOid = $scenario === 'poll-onu-epon' ? '1.3.6.1.4.1.8886.18.2.6.3.3.1.23.' :
-                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.15.';
+                    ($portType === 'XGSPON' ? '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.15.' :
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.15.');
                 if (count($ethernetRequests) !== 1 ||
                     $ethernetRequests[0][0] !== $inOid . $onuIndex ||
                     $ethernetRequests[0][1] !== $outOid . $onuIndex) {

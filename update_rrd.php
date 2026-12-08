@@ -719,7 +719,7 @@ foreach ($pendingOnuRows as $row) {
 						}
 
 				}
-				if ($hgu !== "Yes") {
+				if ($hgu !== "Yes" || $row['PON_TYPE'] === "XGSPON") {
 					if (!empty($onu_poll_paused_hosts[$ip_address])) {
 						$deferredOnuRows[] = $row;
 						continue;
@@ -731,7 +731,7 @@ foreach ($pendingOnuRows as $row) {
 						if ($row['PON_TYPE'] == "GPON")
 							$ethernet_id = $index_2 + $i - 1;
 						if ($row['PON_TYPE'] == "XGSPON")
-							$ethernet_id = $snmp_obj->RmtOnuIntId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID'], $i);
+							$ethernet_id = $traffic_pon_index . "." . $row['PON_ONU_ID'] . "." . $i;
 						$octets_ethernet = dirname(__FILE__) . "/rrd/" . $sn . "_" . $i . ".rrd";
 						if(!is_file($octets_ethernet)) {
 							$opts = array( "--step", "300", "--start", "0",
@@ -785,12 +785,21 @@ foreach ($pendingOnuRows as $row) {
 						}
 					}
 				}
+				$trafficSource = $row['PON_TYPE'] === 'EPON' ? 'if-mib' : 'per-onu';
+				if ($uniTrafficComplete &&
+					$totalInputTraffic === '0' && $totalOutputTraffic === '0' &&
+					($uniInputTraffic !== 0 || $uniOutputTraffic !== 0)) {
+					$totalInputTraffic = (string) $uniInputTraffic;
+					$totalOutputTraffic = (string) $uniOutputTraffic;
+					$trafficSource = 'uni-sum-fallback';
+					update_rrd_log("Using ONU UNI counters for $ip_address because device counters are zero.");
+				}
 				$ret = rrd_update($rrd_traffic, array("N:$totalInputTraffic:$totalOutputTraffic"));
 				if ($debugTraffic) {
 					update_rrd_log('ONU traffic RRD debug: ' . json_encode(array(
 						'sn' => $sn,
 						'rrd' => basename($rrd_traffic),
-						'source' => $row['PON_TYPE'] === 'EPON' ? 'if-mib' : 'per-onu',
+						'source' => $trafficSource,
 						'aggregate' => array($trafficValues[0] ?? null, $trafficValues[1] ?? null),
 						'uni_sum' => array($uniInputTraffic, $uniOutputTraffic),
 						'uni_complete' => $uniTrafficComplete,
