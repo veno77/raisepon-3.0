@@ -125,8 +125,8 @@ class snmp_oid {
 		"onu_last_online_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.14",
 		"onu_offline_reason_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.15",
 		"onu_sn_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.2",
-		"onu_rf_status_oid" => "1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2",
-		"onu_rf_rx_power_oid" => "1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.8",
+		"onu_rf_status_oid" => "1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.4",
+		"onu_rf_rx_power_oid" => "1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10",
 		"line_profile_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.6",
 		"line_profile_name_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.7",
 		"service_profile_oid" => "1.3.6.1.4.1.8886.2.3233.3.3.2.1.8",
@@ -308,6 +308,9 @@ class snmp_oid {
 		$onu_port = str_pad(decbin($onu_port_id), 8, "0", STR_PAD_LEFT);
 		$RmtOnuIntId = bindec($interface_pon . $slot . $pon_port . $onu_id . $onu_port);
         return $RmtOnuIntId;
+	}
+	function RmtOnuXCatvId($slot_id, $port_id, $pon_onu_id, $onu_port_id = 1) {
+		return $this->type3ponid($slot_id, $port_id) . '.' . $pon_onu_id . '.' . $onu_port_id;
 	}
 	function trunk_vlans($hex_string){
 		$output = str_replace('Hex-STRING: ', '', $hex_string);

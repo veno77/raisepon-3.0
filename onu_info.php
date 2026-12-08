@@ -72,7 +72,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			}
 		}
 		if ($pon_type == "XGSPON") {
-			$index_rf = $snmp_obj->RmtOnuIntId($slot_id, $port_id, $pon_onu_id, "1");
+			$index_rf = $snmp_obj->RmtOnuXCatvId($slot_id, $port_id, $pon_onu_id);
 		}
 		$onu_rf_status_oid = $snmp_obj->get_pon_oid("onu_rf_status_oid", $pon_type) . "." . $index_rf;
 		snmp_set_valueretrieval(SNMP_VALUE_PLAIN);
@@ -183,7 +183,7 @@ where CUSTOMERS.ID = '$customer_id'");
 		}
 		if ($pon_type == "XGSPON") {
 			$index2 = $snmp_obj->RmtOnuIntId($slot_id, $port_id, $pon_onu_id, "1");
-			$index_rf = $index2;	
+			$index_rf = $snmp_obj->RmtOnuXCatvId($slot_id, $port_id, $pon_onu_id);
 		}
 		$index_type2id = type2id($slot_id, $port_id, $pon_onu_id);
 		if ($pon_type == "EPON")
@@ -669,7 +669,7 @@ where CUSTOMERS.ID = '$customer_id'");
 				}		
 			}
 			if ($pon_type == "XGSPON") {
-				$index_rf = $snmp_obj->RmtOnuIntId($slot_id, $port_id, $pon_onu_id, "1");
+				$index_rf = $snmp_obj->RmtOnuXCatvId($slot_id, $port_id, $pon_onu_id);
 			}
 			$onu_rf_status_oid = $snmp_obj->get_pon_oid("onu_rf_status_oid", $pon_type) . "." . $index_rf;
 			$onu_rf_status = $session->get($onu_rf_status_oid);

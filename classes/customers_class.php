@@ -1357,7 +1357,7 @@ class customers {
 				}
 			}
 			if ($this->pon_type == "XGSPON") {
-				$index_rf = $snmp_obj->RmtOnuIntId($slot_id, $port_id, $this->pon_onu_id, "1");
+				$index_rf = $snmp_obj->RmtOnuXCatvId($slot_id, $port_id, $this->pon_onu_id);
 			}
 			$onu_rf_status_oid = $snmp_obj->get_pon_oid("onu_rf_status_oid", $this->pon_type) . "." . $index_rf;
 			snmp_set_valueretrieval(SNMP_VALUE_PLAIN);

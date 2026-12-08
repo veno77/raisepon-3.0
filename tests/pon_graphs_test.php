@@ -93,6 +93,11 @@ if (isset($argv[1])) {
                 if ($scenario === 'view-status-failure' && $oids === '1.3.6.1.4.1.8886.2.1.1.21.0') {
                     return false;
                 }
+                if ($scenario === 'poll-onu-rf-missing' &&
+                    (strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.') === 0 ||
+                     strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0)) {
+                    return false;
+                }
                 if ($oids === '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848705') {
                     if ($scenario === 'poll-temp-read-failure') { return false; }
                     if ($scenario === 'poll-temp-invalid') { return 'No Such Instance'; }
@@ -324,6 +329,14 @@ if (isset($argv[1])) {
                 }
                 if ($trafficUpdates !== $expectedTraffic) {
                     throw new RuntimeException('ONU aggregate traffic was not updated');
+                }
+                if ($scenario === 'poll-onu-rf-missing') {
+                    $expectedRfOid = $portType === 'XGSPON'
+                        ? '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.2686484481.100.1'
+                        : '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.815406369';
+                    if (!in_array($expectedRfOid, $snmpRequests, true)) {
+                        throw new RuntimeException('Incorrect RF power OID or index');
+                    }
                 }
             }
             if (!$multiOnuScenario && !in_array($scenario, array('poll-onu-status-fail', 'poll-onu-epon'), true)) {

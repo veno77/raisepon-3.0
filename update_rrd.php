@@ -463,7 +463,7 @@ foreach ($pendingOnuRows as $row) {
 		$onu_id = str_pad(decbin($row['PON_ONU_ID']), 10, "0", STR_PAD_LEFT);
 		$onu_port_id = str_pad(decbin("1"), 8, "0", STR_PAD_LEFT);
 		$index_2 = bindec($interface_pon . $slot . $pon_port . $onu_id . $onu_port_id);
-		$catv_input_id = $snmp_obj->RmtOnuIntId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID'], "1");
+		$catv_input_id = $snmp_obj->RmtOnuXCatvId($row['SLOT_ID'], $row['PORT_ID'], $row['PON_ONU_ID']);
 		$traffic_pon_index = $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']);
 		$traffic_index = $traffic_pon_index . "." . $row['PON_ONU_ID'];
 		$traffic_in_oid = get_oid_cached("gponRmtOnuXDevTxOct", "XGSPON") . "." . $traffic_index;
@@ -615,12 +615,12 @@ foreach ($pendingOnuRows as $row) {
 				$rf_input_power_oid = get_oid_cached("onu_rf_rx_power_oid", $row['PON_TYPE']) . "." . $catv_input_id;
 
 				$powerOids = array($olt_rx_power_oid, $recv_power_oid);
-				if ($rf == "Yes") {
-					$powerOids[] = $rf_input_power_oid;
-				}
 				$powerValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $powerOids);
 				$oltRxRaw = isset($powerValues[0]) ? $powerValues[0] : false;
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
+				$rfPowerRaw = $rf == "Yes"
+					? snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid)
+					: '0';
 				$olt_rx_power = is_numeric($oltRxRaw) ? round($oltRxRaw / 10, 4) : false;
 				if (!is_numeric($oltRxRaw) || !is_numeric($recvPowerRaw)) {
 					update_rrd_log("Invalid ONU optical power for $ip_address oids=$olt_rx_power_oid,$recv_power_oid");
@@ -638,7 +638,7 @@ foreach ($pendingOnuRows as $row) {
 
 
 					if ($rf == "Yes") {
-						$rf_input_power = isset($powerValues[2]) && is_numeric($powerValues[2]) ? $powerValues[2] : 'U';
+						$rf_input_power = is_numeric($rfPowerRaw) ? $rfPowerRaw : 'U';
 						if ($rf_input_power === 'U') {
 							update_rrd_log("Invalid ONU RF power for $ip_address oid=$rf_input_power_oid");
 						}
