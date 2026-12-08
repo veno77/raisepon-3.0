@@ -95,6 +95,7 @@ $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
+$gpon_rf_source_walks = array();
 $xgspon_ethernet_index_walks = array();
 $gpon_traffic_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
@@ -205,13 +206,15 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     return $result;
 }
 
-function snmp_walk_safe($ip, $community, $oid) {
+function snmp_walk_safe($ip, $community, $oid, $logFailure = true) {
     $session = new_snmp_session($ip, $community);
     $value = @$session->walk($oid);
 
     if (!is_array($value)) {
         record_snmp_timeout($ip, (string) $session->getError());
-        update_rrd_log("SNMP walk failed for $ip oid=$oid");
+        if ($logFailure) {
+            update_rrd_log("SNMP walk failed for $ip oid=$oid");
+        }
     }
 
     return $value;
@@ -269,6 +272,46 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
     	}
     }
     return false;
+}
+
+function gpon_rf_source($ip, $community, $rfIndex) {
+	global $gpon_rf_source_walks;
+
+	$candidates = array(
+		array(
+			'status_oid' => get_oid_cached('onu_rf_status_oid', 'GPON'),
+			'power_oid' => get_oid_cached('onu_rf_rx_power_oid', 'GPON'),
+		),
+		array(
+			'status_oid' => get_oid_cached('onu_rf_status_legacy_oid', 'GPON'),
+			'power_oid' => get_oid_cached('onu_rf_rx_power_legacy_oid', 'GPON'),
+		),
+	);
+	foreach ($candidates as $candidate) {
+		$statusOid = $candidate['status_oid'];
+		$key = $ip . '|' . $community . '|' . $statusOid;
+		if (!array_key_exists($key, $gpon_rf_source_walks)) {
+			$walk = snmp_walk_safe($ip, $community, $statusOid, false);
+			$indexes = array();
+			$prefix = ltrim($statusOid, '.') . '.';
+			if (is_array($walk)) {
+				foreach ($walk as $oid => $value) {
+					$oid = ltrim((string) $oid, '.');
+					if (strpos($oid, $prefix) === 0) {
+						$indexes[] = substr($oid, strlen($prefix));
+					}
+				}
+			}
+			$gpon_rf_source_walks[$key] = $indexes;
+		}
+		if (in_array((string) $rfIndex, $gpon_rf_source_walks[$key], true)) {
+			return array(
+				'index' => (string) $rfIndex,
+				'power_oid' => $candidate['power_oid'],
+			);
+		}
+	}
+	return false;
 }
 
 function xgspon_ethernet_indexes($ip, $community, $statsOid, $ponIfIndex, $onuId) {
@@ -726,7 +769,17 @@ foreach ($pendingOnuRows as $row) {
 				$rfPowerReadAttempted = false;
 				if ($rf == "Yes") {
 					$rfAvailable = true;
-					if ($row['PON_TYPE'] == "XGSPON") {
+					if ($row['PON_TYPE'] == "GPON") {
+						$rfAvailable = gpon_rf_source(
+							$row['IP_ADDRESS'],
+							$row['RO'],
+							$catv_input_id
+						);
+						if (is_array($rfAvailable)) {
+							$catv_input_id = $rfAvailable['index'];
+							$rf_input_power_oid = $rfAvailable['power_oid'] . "." . $catv_input_id;
+						}
+					} elseif ($row['PON_TYPE'] == "XGSPON") {
 						$rfStatusOid = get_oid_cached("onu_rf_status_oid", "XGSPON");
 						$rfAvailable = xgspon_rf_index_available(
 							$row['IP_ADDRESS'],
@@ -741,8 +794,10 @@ foreach ($pendingOnuRows as $row) {
 					}
 					if ($rfAvailable === false || $rfAvailable === null) {
 						$rfPowerRaw = 'U';
-						$rfReason = $rfAvailable === null ? 'could not be discovered' : 'is unavailable';
-						update_rrd_log("ONU CATV row $rfReason for $ip_address index=$catv_input_id; RF power not polled.");
+						if ($debugTraffic) {
+							$rfReason = $rfAvailable === null ? 'could not be discovered' : 'is unavailable';
+							update_rrd_log("ONU CATV row $rfReason for $ip_address index=$catv_input_id; RF power not polled.");
+						}
 					} else {
 						$rfPowerReadAttempted = true;
 						$rfPowerRaw = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid);
