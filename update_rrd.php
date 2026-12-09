@@ -101,6 +101,7 @@ $gpon_traffic_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
 $onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
 $onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
+$onu_retry_row_limit = max(0, (int) (getenv('RASEPON_ONU_RETRY_ROW_LIMIT') !== false ? getenv('RASEPON_ONU_RETRY_ROW_LIMIT') : 25));
 
 $snmpget = "/usr/local/bin/snmpget";
 if(!is_file($snmpget)) {
@@ -206,12 +207,14 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     return $result;
 }
 
-function snmp_walk_safe($ip, $community, $oid, $logFailure = true) {
+function snmp_walk_safe($ip, $community, $oid, $logFailure = true, $countTimeout = true) {
     $session = new_snmp_session($ip, $community);
     $value = @$session->walk($oid);
 
     if (!is_array($value)) {
-        record_snmp_timeout($ip, (string) $session->getError());
+        if ($countTimeout) {
+            record_snmp_timeout($ip, (string) $session->getError());
+        }
         if ($logFailure) {
             update_rrd_log("SNMP walk failed for $ip oid=$oid");
         }
@@ -228,7 +231,7 @@ function onu_status_from_walk($ip, $community, $ponType, $statusOid, $onuIndex) 
     $key = $ip . '|' . $ponType;
     if (!isset($onu_status_walks[$key])) {
         $onu_status_walks[$key] = array();
-        $walk = snmp_walk_safe($ip, $community, $statusOid);
+        $walk = snmp_walk_safe($ip, $community, $statusOid, true, false);
         if (is_array($walk)) {
             foreach ($walk as $oid => $value) {
                 $oid = (string) $oid;
@@ -291,7 +294,7 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		$statusOid = $candidate['status_oid'];
 		$key = $ip . '|' . $community . '|' . $statusOid;
 		if (!array_key_exists($key, $gpon_rf_source_walks)) {
-			$walk = snmp_walk_safe($ip, $community, $statusOid, false);
+			$walk = snmp_walk_safe($ip, $community, $statusOid, false, false);
 			$indexes = array();
 			$prefix = ltrim($statusOid, '.') . '.';
 			if (is_array($walk)) {
@@ -319,7 +322,7 @@ function xgspon_ethernet_indexes($ip, $community, $statsOid, $ponIfIndex, $onuId
 
     $key = $ip . '|' . $community . '|' . $statsOid;
     if (!array_key_exists($key, $xgspon_ethernet_index_walks)) {
-        $walk = snmp_walk_safe($ip, $community, $statsOid);
+        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false);
         if (!is_array($walk)) {
             return null;
         }
@@ -350,7 +353,7 @@ function gpon_traffic_index_available($ip, $community, $statsOid, $onuIndex) {
 
     $key = $ip . '|' . $community . '|' . $statsOid;
     if (!array_key_exists($key, $gpon_traffic_index_walks)) {
-        $walk = snmp_walk_safe($ip, $community, $statsOid);
+        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false);
         if (!is_array($walk)) {
             $gpon_traffic_index_walks[$key] = array();
             return false;
@@ -981,14 +984,25 @@ if ($onuPass === 1 && $deferredOnuRows) {
 		update_rrd_log(sprintf('Not retrying %d ONU(s) on paused OLTs: %.0f seconds elapsed, retry budget is %d seconds.', count($deferredOnuRows), $elapsed, $onu_retry_budget_seconds));
 		break;
 	}
-	update_rrd_log(sprintf('Retrying %d ONU(s) on paused OLTs after %d seconds.', count($deferredOnuRows), $onu_retry_delay_seconds));
+	$deferredCount = count($deferredOnuRows);
+	$retryRows = $deferredOnuRows;
+	if ($onu_retry_row_limit > 0 && $deferredCount > $onu_retry_row_limit) {
+		$retryRows = array_slice($deferredOnuRows, 0, $onu_retry_row_limit);
+		update_rrd_log(sprintf(
+			'Retrying %d of %d deferred ONU(s); leaving the remainder for the next poll.',
+			count($retryRows),
+			$deferredCount
+		));
+	} else {
+		update_rrd_log(sprintf('Retrying %d ONU(s) on paused OLTs after %d seconds.', $deferredCount, $onu_retry_delay_seconds));
+	}
 	if ($onu_retry_delay_seconds > 0) {
 		sleep($onu_retry_delay_seconds);
 	}
 	$snmp_timeout_counts = array();
 	$onu_poll_paused_hosts = array();
 	$onu_status_walks = array();
-	$pendingOnuRows = $deferredOnuRows;
+	$pendingOnuRows = $retryRows;
 } else {
 	break;
 }
