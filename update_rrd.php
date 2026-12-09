@@ -227,7 +227,7 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
     $uniqueOids = array_values(array_filter($uniqueOids, function ($oid) use ($ip, $snmp_prefetch_values) {
         return !array_key_exists($ip . '|' . ltrim($oid, '.'), $snmp_prefetch_values);
     }));
-    $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 20));
+    $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 5));
     foreach (array_chunk($uniqueOids, $chunkSize) as $chunk) {
         if (!empty($onu_poll_paused_hosts[$ip])) {
             foreach ($chunk as $oid) {
@@ -235,27 +235,27 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
             }
             continue;
         }
-        snmp_prefetch_chunk_safe($ip, $community, $chunk);
-    }
-}
-
-function snmp_prefetch_chunk_safe($ip, $community, array $oids) {
-    global $snmp_prefetch_values, $onu_poll_paused_hosts;
-
-    $values = snmp_get_multi_safe($ip, $community, $oids);
-    $allFailed = $values !== array() && count(array_filter($values, function ($value) {
-        return $value !== false;
-    })) === 0;
-    if ($allFailed && count($oids) > 1) {
-        $middle = (int) ceil(count($oids) / 2);
-        snmp_prefetch_chunk_safe($ip, $community, array_slice($oids, 0, $middle));
-        if (empty($onu_poll_paused_hosts[$ip])) {
-            snmp_prefetch_chunk_safe($ip, $community, array_slice($oids, $middle));
+        $values = snmp_get_multi_safe($ip, $community, $chunk);
+        foreach ($chunk as $index => $oid) {
+            $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
         }
-        return;
-    }
-    foreach ($oids as $index => $oid) {
-        $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
+        $allFailed = $values !== array() && count(array_filter($values, function ($value) {
+            return $value !== false;
+        })) === 0;
+        if ($allFailed) {
+            $failedKey = ltrim($chunk[0], '.');
+            update_rrd_log("Stopping ONU prefetch for $ip after failed batch starting with $failedKey.");
+            $remainingStarted = false;
+            foreach ($uniqueOids as $remainingOid) {
+                if ($remainingOid === $chunk[0]) {
+                    $remainingStarted = true;
+                }
+                if ($remainingStarted) {
+                    $snmp_prefetch_values[$ip . '|' . ltrim($remainingOid, '.')] = false;
+                }
+            }
+            break;
+        }
     }
 }
 
