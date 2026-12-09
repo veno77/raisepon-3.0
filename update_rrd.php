@@ -212,7 +212,7 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids) {
     global $snmp_prefetch_values, $onu_poll_paused_hosts;
 
     $uniqueOids = array_values(array_unique($oids));
-    $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 7));
+    $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 20));
     foreach (array_chunk($uniqueOids, $chunkSize) as $chunk) {
         if (!empty($onu_poll_paused_hosts[$ip])) {
             foreach ($chunk as $oid) {
@@ -220,23 +220,27 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids) {
             }
             continue;
         }
-        $values = snmp_get_multi_safe($ip, $community, $chunk);
-        $allFailed = $values !== array() && count(array_filter($values, function ($value) {
-            return $value !== false;
-        })) === 0;
-        if ($allFailed) {
-            $onu_poll_paused_hosts[$ip] = true;
-            foreach ($chunk as $index => $oid) {
-                $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
-            }
-            foreach (array_slice($uniqueOids, array_search($oid, $uniqueOids, true) + 1) as $remainingOid) {
-                $snmp_prefetch_values[$ip . '|' . ltrim($remainingOid, '.')] = false;
-            }
-            break;
+        snmp_prefetch_chunk_safe($ip, $community, $chunk);
+    }
+}
+
+function snmp_prefetch_chunk_safe($ip, $community, array $oids) {
+    global $snmp_prefetch_values, $onu_poll_paused_hosts;
+
+    $values = snmp_get_multi_safe($ip, $community, $oids);
+    $allFailed = $values !== array() && count(array_filter($values, function ($value) {
+        return $value !== false;
+    })) === 0;
+    if ($allFailed && count($oids) > 1) {
+        $middle = (int) ceil(count($oids) / 2);
+        snmp_prefetch_chunk_safe($ip, $community, array_slice($oids, 0, $middle));
+        if (empty($onu_poll_paused_hosts[$ip])) {
+            snmp_prefetch_chunk_safe($ip, $community, array_slice($oids, $middle));
         }
-        foreach ($chunk as $index => $oid) {
-            $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
-        }
+        return;
+    }
+    foreach ($oids as $index => $oid) {
+        $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
     }
 }
 
@@ -619,7 +623,14 @@ foreach ($pendingOnuRows as $prefetchRow) {
 		$statusBaseOid,
 		$bigIndex
 	);
+	$prefetchKey = $ip . '|' . $prefetchRow['RO'];
 	if ((string) $status !== '1') {
+		if (in_array((string) $status, array('2', '3'), true)) {
+			$prefetchOidsByHost[$prefetchKey][] = get_oid_cached(
+				'onu_offline_reason_oid',
+				$prefetchRow['PON_TYPE']
+			) . '.' . $bigIndex;
+		}
 		continue;
 	}
 	$trafficId = $prefetchRow['SLOT_ID'] * 10000000 +
@@ -670,7 +681,6 @@ foreach ($pendingOnuRows as $prefetchRow) {
 	$oids[] = $prefetchRow['PON_TYPE'] === 'EPON'
 		? get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $bigIndex
 		: get_oid_cached('onu_register_distance_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex;
-	$prefetchKey = $ip . '|' . $prefetchRow['RO'];
 	$prefetchOidsByHost[$prefetchKey] = array_merge(
 		$prefetchOidsByHost[$prefetchKey] ?? array(),
 		$oids
@@ -847,7 +857,7 @@ foreach ($pendingOnuRows as $row) {
 			$offlineReason = null;
 			if ($statusCode === '2' || $statusCode === '3') {
 				$reasonOid = get_oid_cached('onu_offline_reason_oid', $row['PON_TYPE']) . '.' . $big_onu_id;
-				$reasonValue = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $reasonOid);
+				$reasonValue = snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], array($reasonOid))[0] ?? false;
 				$offlineReason = $reasonValue === false ? null : (string) $reasonValue;
 			}
 			$onuStatusCacheStmt->execute(array(
