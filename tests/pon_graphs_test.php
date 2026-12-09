@@ -128,14 +128,32 @@ if (isset($argv[1])) {
                 }
                 return $result;
             }
-            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.') === 0 ||
+            if ($isOnu && ((count($oids) !== 8 &&
+                strpos($oids[0], '1.3.6.1.2.1.31.1.1.1.6.') === 0) ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0)) {
-                if ($scenario === 'poll-onu-counters-fail') {
-                    $this->error = 'Mock timeout';
+                if (in_array($scenario, array('poll-onu-counters-fail', 'poll-onu-power-fail', 'poll-onu-timeout-circuit'), true)) {
+                    $this->error = $scenario === 'poll-onu-timeout-circuit' ? 'No response from 192.0.2.1' : 'Mock timeout';
                     return false;
                 }
-                $value = strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0 ? '0' : '123';
-                return array('.' . $oids[0] => $value, '.' . $oids[1] => $value === '0' ? '0' : '456');
+                $isIfMib = strpos($oids[0], '1.3.6.1.2.1.31.1.1.1.6.') === 0;
+                $value = strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.1.4.1.7.') === 0 ? '0' :
+                    ($isIfMib ? '0' : '123');
+                $result = array('.' . $oids[0] => $value, '.' . $oids[1] =>
+                    $isIfMib ? '17637031' : ($value === '0' ? '0' : '456'));
+                foreach (array_slice($oids, 2) as $oid) {
+                    if (strpos($oid, '.1.3.1.1.16.') !== false ||
+                        strpos($oid, '.10.7.2.1.1.') !== false) {
+                        $result['.' . $oid] = '55';
+                    } elseif (strpos($oid, '8886.18.3.6.3.1.1.16.') !== false ||
+                        strpos($oid, '8886.2.3233.3.6.2.2.1.16.') !== false ||
+                        strpos($oid, '8886.18.2.8.1.2.1.2.5.') !== false) {
+                        $result['.' . $oid] = '15000';
+                    } else {
+                        $result['.' . $oid] = '-200';
+                    }
+                }
+                return $result;
             }
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.') === 0 ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
@@ -454,6 +472,7 @@ if (isset($argv[1])) {
                 }
             } elseif ($scenario === 'poll-onu-timeout-retry') {
                 $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
+                $requested = array_values(array_unique($requested));
                 sort($requested);
                 $expected = array();
                 foreach (array(1, 2, 3, 4, 5) as $onuId) {
@@ -492,7 +511,7 @@ if (isset($argv[1])) {
                 }
                 $power = $rrdUpdates['TESTONU_power.rrd'] ?? array();
                 $recvPower = $scenario === 'poll-onu-epon' ? '1.76' : '0';
-                $expectedPower = $scenario === 'poll-onu-power-fail' ? array() :
+                $expectedPower = in_array($scenario, array('poll-onu-power-fail', 'poll-onu-counters-fail'), true) ? array() :
                     array('N:' . $recvPower . ':-20:' . (
                         in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing',
                             'poll-onu-gpon-rf-unsupported'), true)

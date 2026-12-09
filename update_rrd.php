@@ -695,44 +695,11 @@ foreach ($pendingOnuRows as $row) {
 						$traffic_id
 					);
 				}
-				$trafficValues = array('U', 'U');
-				if ($row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true) {
-					$trafficValues = snmp_get_multi_safe(
-						$row['IP_ADDRESS'],
-						$row['RO'],
-						$trafficOids
-					);
-				}
-				$debugTraffic = debug_onu_traffic_enabled($sn);
-				if ($debugTraffic) {
-					$debugValues = array();
-					foreach ($trafficOids as $trafficIndex => $trafficOid) {
-						$value = $trafficValues[$trafficIndex] ?? null;
-						$debugValues[$trafficOid] = array(
-							'type' => gettype($value),
-							'value' => is_scalar($value) ? (string) $value : null,
-						);
-					}
-					update_rrd_log('ONU traffic debug: ' . json_encode(array(
-						'sn' => $sn,
-						'olt' => $ip_address,
-						'pon_type' => $pon_type,
-						'onu_index' => $big_onu_id,
-						'values' => $debugValues,
-					), JSON_UNESCAPED_SLASHES));
-				}
-				$totalInputTraffic = is_scalar($trafficValues[0] ?? null)
-					&& preg_match('/^\d+$/D', (string) $trafficValues[0])
-					? (string) $trafficValues[0]
-					: 'U';
-				$totalOutputTraffic = is_scalar($trafficValues[1] ?? null)
-					&& preg_match('/^\d+$/D', (string) $trafficValues[1])
-					? (string) $trafficValues[1]
-					: 'U';
-				if (($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') &&
-					($row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true)) {
-					update_rrd_log("Invalid ONU traffic counters for $ip_address oids=$traffic_in_oid,$traffic_out_oid");
-				}
+				$pollTrafficOids = $row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true
+					? $trafficOids
+					: array();
+				$totalInputTraffic = 'U';
+				$totalOutputTraffic = 'U';
 				$uniInputTraffic = 0;
 				$uniOutputTraffic = 0;
 				$uniTrafficComplete = (int) $row['PORTS'] > 0;
@@ -756,7 +723,43 @@ foreach ($pendingOnuRows as $row) {
 					$distanceOidIndex = count($powerOids);
 					$powerOids[] = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
 				}
-				$powerValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $powerOids);
+				$metricOids = array_merge($pollTrafficOids, $powerOids);
+				$metricValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $metricOids);
+				$trafficValueCount = count($pollTrafficOids);
+				$trafficValues = $trafficValueCount === 2
+					? array_slice($metricValues, 0, 2)
+					: array('U', 'U');
+				$powerValues = array_slice($metricValues, $trafficValueCount);
+				$totalInputTraffic = is_scalar($trafficValues[0] ?? null)
+					&& preg_match('/^\d+$/D', (string) $trafficValues[0])
+					? (string) $trafficValues[0]
+					: 'U';
+				$totalOutputTraffic = is_scalar($trafficValues[1] ?? null)
+					&& preg_match('/^\d+$/D', (string) $trafficValues[1])
+					? (string) $trafficValues[1]
+					: 'U';
+				if (($totalInputTraffic === 'U' || $totalOutputTraffic === 'U') &&
+					($row['PON_TYPE'] !== 'GPON' || $trafficIndexAvailable === true)) {
+					update_rrd_log("Invalid ONU traffic counters for $ip_address oids=$traffic_in_oid,$traffic_out_oid");
+				}
+				$debugTraffic = debug_onu_traffic_enabled($sn);
+				if ($debugTraffic) {
+					$debugValues = array();
+					foreach ($trafficOids as $trafficIndex => $trafficOid) {
+						$value = $trafficValues[$trafficIndex] ?? null;
+						$debugValues[$trafficOid] = array(
+							'type' => gettype($value),
+							'value' => is_scalar($value) ? (string) $value : null,
+						);
+					}
+					update_rrd_log('ONU traffic debug: ' . json_encode(array(
+						'sn' => $sn,
+						'olt' => $ip_address,
+						'pon_type' => $pon_type,
+						'onu_index' => $big_onu_id,
+						'values' => $debugValues,
+					), JSON_UNESCAPED_SLASHES));
+				}
 				$oltRxRaw = isset($powerValues[0]) ? $powerValues[0] : false;
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
 				$distance = null;
