@@ -123,8 +123,8 @@ if (isset($argv[1])) {
                     return false;
                 }
                 $result = array('.' . $oids[1] => '15000', '.' . $oids[0] => '-200');
-                if (isset($oids[2]) && $scenario !== 'poll-onu-rf-missing') {
-                    $result['.' . $oids[2]] = '55';
+                if (isset($oids[2])) {
+                    $result['.' . $oids[2]] = $scenario === 'poll-onu-rf-missing' ? '2500' : '55';
                 }
                 return $result;
             }

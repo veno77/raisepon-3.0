@@ -684,23 +684,6 @@ foreach ($pendingOnuRows as $row) {
 				':status' => $statusCode,
 				':reason' => $offlineReason,
 			));
-			if ($statusCode === '1') {
-				$distance = null;
-				if ($pon_type === 'GPON' || $pon_type === 'XGSPON') {
-					$distanceOid = get_oid_cached('onu_register_distance_oid', $pon_type) . '.' . $big_onu_id;
-					$distanceValue = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $distanceOid);
-					$distance = is_numeric($distanceValue) ? (int) $distanceValue : null;
-				} elseif ($pon_type === 'EPON') {
-					$rttOid = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
-					$rtt = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rttOid);
-					if (is_numeric($rtt)) {
-						$distance = (int) $rtt <= 46 ? 1 : (int) round(((float) $rtt - 46) * 1.6);
-					}
-				}
-				if ($distance !== null) {
-					$onuDistanceCacheStmt->execute(array(':id' => $id, ':distance' => $distance));
-				}
-			}
 			if ($status == "1") {
 				$trafficOids = array($traffic_in_oid, $traffic_out_oid);
 				$trafficIndexAvailable = true;
@@ -765,9 +748,27 @@ foreach ($pendingOnuRows as $row) {
 				$rf_input_power_oid = get_oid_cached("onu_rf_rx_power_oid", $row['PON_TYPE']) . "." . $catv_input_id;
 
 				$powerOids = array($olt_rx_power_oid, $recv_power_oid);
+				$distanceOidIndex = null;
+				if ($pon_type === 'GPON' || $pon_type === 'XGSPON') {
+					$distanceOidIndex = count($powerOids);
+					$powerOids[] = get_oid_cached('onu_register_distance_oid', $pon_type) . '.' . $big_onu_id;
+				} elseif ($pon_type === 'EPON') {
+					$distanceOidIndex = count($powerOids);
+					$powerOids[] = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
+				}
 				$powerValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $powerOids);
 				$oltRxRaw = isset($powerValues[0]) ? $powerValues[0] : false;
 				$recvPowerRaw = isset($powerValues[1]) ? $powerValues[1] : false;
+				$distance = null;
+				$distanceValue = $distanceOidIndex !== null ? ($powerValues[$distanceOidIndex] ?? false) : false;
+				if (is_numeric($distanceValue)) {
+					$distance = $pon_type === 'EPON'
+						? ((int) $distanceValue <= 46 ? 1 : (int) round(((float) $distanceValue - 46) * 1.6))
+						: (int) $distanceValue;
+				}
+				if ($distance !== null) {
+					$onuDistanceCacheStmt->execute(array(':id' => $id, ':distance' => $distance));
+				}
 				$rfPowerRaw = '0';
 				$rfPowerReadAttempted = false;
 				if ($rf == "Yes") {
