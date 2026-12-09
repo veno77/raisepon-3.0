@@ -112,6 +112,7 @@ $insert_list = [];
 $update_list = [];
 
 $oid_cache = [];
+$snmp_prefetch_values = array();
 
 function get_oid_cached($name, $type) {
     global $snmp_obj, $oid_cache;
@@ -203,6 +204,44 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
         record_snmp_timeout($ip, $error);
         update_rrd_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
             . ': ' . ($error ?: 'Missing or invalid response OIDs.'));
+    }
+    return $result;
+}
+
+function snmp_prefetch_multi_safe($ip, $community, array $oids) {
+    global $snmp_prefetch_values, $onu_poll_paused_hosts;
+
+    $uniqueOids = array_values(array_unique($oids));
+    foreach (array_chunk($uniqueOids, 40) as $chunk) {
+        if (!empty($onu_poll_paused_hosts[$ip])) {
+            foreach ($chunk as $oid) {
+                $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = false;
+            }
+            continue;
+        }
+        $values = snmp_get_multi_safe($ip, $community, $chunk);
+        $allFailed = $values !== array() && count(array_filter($values, function ($value) {
+            return $value !== false;
+        })) === 0;
+        if ($allFailed) {
+            $onu_poll_paused_hosts[$ip] = true;
+        }
+        foreach ($chunk as $index => $oid) {
+            $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
+        }
+    }
+}
+
+function snmp_get_multi_prefetched($ip, $community, array $oids) {
+    global $snmp_prefetch_values;
+
+    $result = array();
+    foreach ($oids as $oid) {
+        $key = $ip . '|' . ltrim($oid, '.');
+        if (!array_key_exists($key, $snmp_prefetch_values)) {
+            return snmp_get_multi_safe($ip, $community, $oids);
+        }
+        $result[] = $snmp_prefetch_values[$key];
     }
     return $result;
 }
@@ -551,6 +590,130 @@ if ($pollWorkerIp !== null) {
 	}
 	$pendingOnuRows = $inProcessRows;
 }
+
+$prefetchOidsByHost = array();
+foreach ($pendingOnuRows as $prefetchRow) {
+	$ip = (string) ($prefetchRow['IP_ADDRESS'] ?? '');
+	if ($ip === '' || ($ip_address_state[$ip] ?? 'down') !== 'up' || empty($prefetchRow['PON_TYPE']) ||
+		$prefetchRow['SLOT_ID'] === null) {
+		continue;
+	}
+	$bigIndex = $customers_obj->type2id(
+		$prefetchRow['SLOT_ID'],
+		$prefetchRow['PORT_ID'],
+		$prefetchRow['PON_ONU_ID']
+	);
+	$statusBaseOid = get_oid_cached('onu_status_oid', $prefetchRow['PON_TYPE']);
+	$status = onu_status_from_walk(
+		$ip,
+		$prefetchRow['RO'],
+		$prefetchRow['PON_TYPE'],
+		$statusBaseOid,
+		$bigIndex
+	);
+	if ((string) $status !== '1') {
+		continue;
+	}
+	$trafficId = $prefetchRow['SLOT_ID'] * 10000000 +
+		$prefetchRow['PORT_ID'] * 100000 + $prefetchRow['PON_ONU_ID'];
+	$portIndex = null;
+	$trafficIds = array();
+	if ($prefetchRow['PON_TYPE'] === 'GPON') {
+		$portIndex = $prefetchRow['PON_ONU_ID'] < 100
+			? $prefetchRow['SLOT_ID'] * 10000000 + $prefetchRow['PORT_ID'] * 100000 +
+				$prefetchRow['PON_ONU_ID'] * 1000 + 1
+			: (3 << 28) + ($prefetchRow['SLOT_ID'] * 10000000 +
+				$prefetchRow['PORT_ID'] * 100000 + ($prefetchRow['PON_ONU_ID'] % 100) * 1000 + 1);
+		if (gpon_traffic_index_available(
+			$ip,
+			$prefetchRow['RO'],
+			get_oid_cached('gponRmtOnuDevTxOct', 'GPON'),
+			$trafficId
+		) === true) {
+			$trafficIds = array(
+				get_oid_cached('gponRmtOnuDevTxOct', 'GPON') . '.' . $trafficId,
+				get_oid_cached('gponRmtOnuDevRxOct', 'GPON') . '.' . $trafficId,
+			);
+		}
+	} elseif ($prefetchRow['PON_TYPE'] === 'XGSPON') {
+		$ponIfIndex = $snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']);
+		$portIndex = $snmp_obj->RmtOnuIntId(
+			$prefetchRow['SLOT_ID'],
+			$prefetchRow['PORT_ID'],
+			$prefetchRow['PON_ONU_ID'],
+			1
+		);
+		$trafficIndex = $ponIfIndex . '.' . $prefetchRow['PON_ONU_ID'];
+		$trafficIds = array(
+			get_oid_cached('gponRmtOnuXDevTxOct', 'XGSPON') . '.' . $trafficIndex,
+			get_oid_cached('gponRmtOnuXDevRxOct', 'XGSPON') . '.' . $trafficIndex,
+		);
+	} else {
+		$portIndex = $trafficId;
+		$trafficIds = array(
+			get_oid_cached('ifHCInOctets', 'OLT') . '.' . $bigIndex,
+			get_oid_cached('ifHCOutOctets', 'OLT') . '.' . $bigIndex,
+		);
+	}
+	$oids = array_merge($trafficIds, array(
+		get_oid_cached('olt_rx_power_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex,
+		get_oid_cached('onu_recv_power_oid', $prefetchRow['PON_TYPE']) . '.' . $portIndex,
+	));
+	$oids[] = $prefetchRow['PON_TYPE'] === 'EPON'
+		? get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $bigIndex
+		: get_oid_cached('onu_register_distance_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex;
+	$prefetchKey = $ip . '|' . $prefetchRow['RO'];
+	$prefetchOidsByHost[$prefetchKey] = array_merge(
+		$prefetchOidsByHost[$prefetchKey] ?? array(),
+		$oids
+	);
+
+	if ($prefetchRow['HGU'] === 'Yes' && $prefetchRow['PON_TYPE'] !== 'XGSPON') {
+		continue;
+	}
+	$ethernetIndexes = array();
+	if ($prefetchRow['PON_TYPE'] === 'XGSPON') {
+		$discovered = xgspon_ethernet_indexes(
+			$ip,
+			$prefetchRow['RO'],
+			get_oid_cached('uni_octets_in_ethernet_oid', 'XGSPON'),
+			$snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']),
+			$prefetchRow['PON_ONU_ID']
+		);
+		if (is_array($discovered)) {
+			$ethernetIndexes = $discovered;
+		}
+	} else {
+		for ($port = 1; $port <= (int) $prefetchRow['PORTS']; $port++) {
+			$ethernetIndexes[] = $port;
+		}
+	}
+	foreach ($ethernetIndexes as $ethernetIndex) {
+		$ethernetIndex = (string) $ethernetIndex;
+		$dot = strrpos($ethernetIndex, '.');
+		$portId = (int) ($dot === false ? $ethernetIndex : substr($ethernetIndex, $dot + 1));
+		$ethernetId = $prefetchRow['SLOT_ID'] * 10000000 +
+			$prefetchRow['PORT_ID'] * 100000 + $prefetchRow['PON_ONU_ID'] * 1000 + $portId;
+		if ($prefetchRow['PON_TYPE'] === 'GPON') {
+			$ethernetId = $portIndex + $portId - 1;
+		} elseif ($prefetchRow['PON_TYPE'] === 'XGSPON') {
+			$ethernetId = $ethernetIndex;
+		}
+		$prefetchOidsByHost[$prefetchKey][] = get_oid_cached(
+			'uni_octets_in_ethernet_oid',
+			$prefetchRow['PON_TYPE']
+		) . '.' . $ethernetId;
+		$prefetchOidsByHost[$prefetchKey][] = get_oid_cached(
+			'uni_octets_out_ethernet_oid',
+			$prefetchRow['PON_TYPE']
+		) . '.' . $ethernetId;
+	}
+}
+foreach ($prefetchOidsByHost as $prefetchKey => $prefetchOids) {
+	list($prefetchIp, $prefetchCommunity) = explode('|', $prefetchKey, 2);
+	snmp_prefetch_multi_safe($prefetchIp, $prefetchCommunity, $prefetchOids);
+}
+
 for ($onuPass = 1; $onuPass <= 2; $onuPass++) {
 $deferredOnuRows = array();
 foreach ($pendingOnuRows as $row) {
@@ -724,7 +887,7 @@ foreach ($pendingOnuRows as $row) {
 					$powerOids[] = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
 				}
 				$metricOids = array_merge($pollTrafficOids, $powerOids);
-				$metricValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $metricOids);
+				$metricValues = snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], $metricOids);
 				$trafficValueCount = count($pollTrafficOids);
 				$trafficValues = $trafficValueCount === 2
 					? array_slice($metricValues, 0, 2)
@@ -920,7 +1083,7 @@ foreach ($pendingOnuRows as $row) {
 						$ethernetCounterOids[] = $octets_out_ethernet . $ethernet_id;
 					}
 					foreach (array_chunk($ethernetCounterOids, 16) as $chunkIndex => $oidChunk) {
-						$counterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $oidChunk);
+						$counterValues = snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], $oidChunk);
 						$firstPort = $chunkIndex * 8;
 						$portCount = (int) ceil(count($oidChunk) / 2);
 						for ($portOffset = 0; $portOffset < $portCount; $portOffset++) {
@@ -1006,6 +1169,18 @@ if ($onuPass === 1 && $deferredOnuRows) {
 	$snmp_timeout_counts = array();
 	$onu_poll_paused_hosts = array();
 	$onu_status_walks = array();
+	$retryHosts = array();
+	foreach ($retryRows as $retryRow) {
+		$retryHosts[(string) $retryRow['IP_ADDRESS']] = true;
+	}
+	foreach (array_keys($snmp_prefetch_values) as $prefetchKey) {
+		if (strpos($prefetchKey, '|') !== false) {
+			list($prefetchHost) = explode('|', $prefetchKey, 2);
+			if (isset($retryHosts[$prefetchHost])) {
+				unset($snmp_prefetch_values[$prefetchKey]);
+			}
+		}
+	}
 	$pendingOnuRows = $retryRows;
 } else {
 	break;

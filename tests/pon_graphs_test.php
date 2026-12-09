@@ -149,6 +149,12 @@ if (isset($argv[1])) {
                         strpos($oid, '8886.2.3233.3.6.2.2.1.16.') !== false ||
                         strpos($oid, '8886.18.2.8.1.2.1.2.5.') !== false) {
                         $result['.' . $oid] = '15000';
+                    } elseif (strpos($oid, '8886.18.3.6.5.2.1.2.') !== false ||
+                        strpos($oid, '8886.2.3233.3.12.3.3.1.2.') !== false) {
+                        $result['.' . $oid] = '123';
+                    } elseif (strpos($oid, '8886.18.3.6.5.2.1.15.') !== false ||
+                        strpos($oid, '8886.2.3233.3.12.3.3.1.15.') !== false) {
+                        $result['.' . $oid] = '456';
                     } else {
                         $result['.' . $oid] = '-200';
                     }
@@ -448,6 +454,28 @@ if (isset($argv[1])) {
                      strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
                      strpos($request[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0);
             }));
+            foreach ($snmpRequests as $request) {
+                if (!is_array($request) || count($request) <= 2 ||
+                    strpos($request[0], '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+                    strpos($request[0], '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.') === 0 ||
+                    strpos($request[0], '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0) {
+                    continue;
+                }
+                $pairs = array();
+                foreach ($request as $oid) {
+                    if (strpos($oid, '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.') === 0 ||
+                        strpos($oid, '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.2.') === 0 ||
+                        strpos($oid, '1.3.6.1.4.1.8886.18.2.6.3.3.1.6.') === 0 ||
+                        strpos($oid, '1.3.6.1.4.1.8886.18.3.6.5.2.1.15.') === 0 ||
+                        strpos($oid, '1.3.6.1.4.1.8886.2.3233.3.12.3.3.1.15.') === 0 ||
+                        strpos($oid, '1.3.6.1.4.1.8886.18.2.6.3.3.1.23.') === 0) {
+                        $pairs[] = $oid;
+                    }
+                }
+                for ($i = 0; $i + 1 < count($pairs); $i += 2) {
+                    $ethernetRequests[] = array($pairs[$i], $pairs[$i + 1]);
+                }
+            }
             if ($scenario === 'poll-onu-timeout-circuit') {
                 $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
                 if ($requested !== array('1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
@@ -497,7 +525,7 @@ if (isset($argv[1])) {
                 if (count($ethernetRequests) !== 1 ||
                     $ethernetRequests[0][0] !== $inOid . $onuIndex ||
                     $ethernetRequests[0][1] !== $outOid . $onuIndex) {
-                    throw new RuntimeException('Incorrect ONU Ethernet index');
+                    throw new RuntimeException('Incorrect ONU Ethernet index: ' . json_encode($ethernetRequests));
                 }
                 $first = $scenario === 'poll-onu-partial' ? 'N:123:U' :
                     ($scenario === 'poll-onu-counters-fail' ? 'N:U:U' : 'N:123:456');
