@@ -212,7 +212,8 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids) {
     global $snmp_prefetch_values, $onu_poll_paused_hosts;
 
     $uniqueOids = array_values(array_unique($oids));
-    foreach (array_chunk($uniqueOids, 40) as $chunk) {
+    $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 7));
+    foreach (array_chunk($uniqueOids, $chunkSize) as $chunk) {
         if (!empty($onu_poll_paused_hosts[$ip])) {
             foreach ($chunk as $oid) {
                 $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = false;
@@ -225,6 +226,13 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids) {
         })) === 0;
         if ($allFailed) {
             $onu_poll_paused_hosts[$ip] = true;
+            foreach ($chunk as $index => $oid) {
+                $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
+            }
+            foreach (array_slice($uniqueOids, array_search($oid, $uniqueOids, true) + 1) as $remainingOid) {
+                $snmp_prefetch_values[$ip . '|' . ltrim($remainingOid, '.')] = false;
+            }
+            break;
         }
         foreach ($chunk as $index => $oid) {
             $snmp_prefetch_values[$ip . '|' . ltrim($oid, '.')] = $values[$index] ?? false;
