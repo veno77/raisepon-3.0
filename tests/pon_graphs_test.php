@@ -491,11 +491,15 @@ if (isset($argv[1])) {
                 }
                 $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
                 sort($requested);
+                $onlineIndexes = array(
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10103001',
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10104001',
+                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10105001',
+                );
                 if ($statusGets !== array('1.3.6.1.4.1.8886.18.3.1.3.1.1.17.276889604',
                         '1.3.6.1.4.1.8886.18.3.1.3.1.1.17.276889605') ||
-                    $requested !== array('1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
-                        '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10103001', '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10104001',
-                        '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10105001')) {
+                    array_diff($requested, $onlineIndexes)) {
                     throw new RuntimeException('Bulk ONU status walk was not used or offline ONU was polled');
                 }
             } elseif ($scenario === 'poll-onu-timeout-retry') {

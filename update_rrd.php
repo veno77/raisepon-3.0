@@ -26,6 +26,7 @@ function debug_onu_traffic_enabled($serial) {
 }
 
 $pollStartedAt = microtime(true);
+$pollWorkerBudgetSeconds = max(30, (int) (getenv('RASEPON_POLL_WORKER_BUDGET') ?: 240));
 $pollWorkerIp = getenv('RASEPON_POLL_WORKER_IP');
 $pollWorkerIp = ($pollWorkerIp === false || $pollWorkerIp === '') ? null : $pollWorkerIp;
 $pollWorkers = array();
@@ -769,6 +770,15 @@ foreach ($prefetchOidsByHost as $prefetchKey => $prefetchOids) {
 for ($onuPass = 1; $onuPass <= 2; $onuPass++) {
 $deferredOnuRows = array();
 foreach ($pendingOnuRows as $row) {
+	if ((microtime(true) - $pollStartedAt) >= $pollWorkerBudgetSeconds) {
+		$workerHost = $pollWorkerIp ?: ($row['IP_ADDRESS'] ?? 'unknown');
+		update_rrd_log(sprintf(
+			'Stopping ONU worker for %s after %.0f seconds; remaining ONUs will be polled next run.',
+			$workerHost,
+			microtime(true) - $pollStartedAt
+		));
+		break;
+	}
 	if (!empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
 		$deferredOnuRows[] = $row;
 		continue;
