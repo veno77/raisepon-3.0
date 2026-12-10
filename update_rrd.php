@@ -148,9 +148,13 @@ function get_oid_cached($name, $type) {
  * created a fresh SNMP object per call).
  */
 
-function new_snmp_session($ip, $community) {
-    $timeoutMs = (int) (getenv('RASEPON_SNMP_TIMEOUT_MS') ?: 1500);
-    $retries = max(0, (int) (getenv('RASEPON_SNMP_RETRIES') ?: 1));
+function new_snmp_session($ip, $community, $timeoutMs = null, $retries = null) {
+    if ($timeoutMs === null) {
+        $timeoutMs = (int) (getenv('RASEPON_SNMP_TIMEOUT_MS') ?: 1500);
+    }
+    if ($retries === null) {
+        $retries = max(0, (int) (getenv('RASEPON_SNMP_RETRIES') ?: 1));
+    }
     $session = new SNMP(SNMP::VERSION_2C, $ip, $community, $timeoutMs * 1000, $retries);
     $session->valueretrieval = SNMP_VALUE_PLAIN;
     $session->oid_output_format = SNMP_OID_OUTPUT_NUMERIC;
@@ -183,6 +187,20 @@ function snmp_get_safe($ip, $community, $oid, $countTimeout = true) {
             record_snmp_timeout($ip, $error);
         }
         update_rrd_log("SNMP get failed for $ip oid=$oid: " . $error);
+    }
+
+    return $value;
+}
+
+function snmp_get_rf_safe($ip, $community, $oid) {
+    $timeoutMs = max(100, (int) (getenv('RASEPON_RF_SNMP_TIMEOUT_MS') ?: 500));
+    $retries = max(0, (int) (getenv('RASEPON_RF_SNMP_RETRIES') ?: 0));
+    $session = new_snmp_session($ip, $community, $timeoutMs, $retries);
+    $value = @$session->get($oid);
+
+    if ($value === false) {
+        $error = $session->getError() ?: 'No successful response.';
+        update_rrd_log("SNMP RF get failed for $ip oid=$oid: " . $error);
     }
 
     return $value;
@@ -390,7 +408,7 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		}
 		$candidate = $candidates[$preferred];
 		$statusOidIndex = $candidate['status_oid'] . '.' . $rfIndex;
-		$status = snmp_get_safe($ip, $community, $statusOidIndex, false);
+		$status = snmp_get_rf_safe($ip, $community, $statusOidIndex);
 		if ((string) $status !== '1') {
 			return false;
 		}
@@ -409,7 +427,7 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		$statusOidIndex = $statusOid . '.' . $rfIndex;
 		$debugEnabled = strtolower((string) getenv('RASEPON_DEBUG_SNMP_WALKS'));
 		$startedAt = microtime(true);
-		$status = snmp_get_safe($ip, $community, $statusOidIndex, false);
+		$status = snmp_get_rf_safe($ip, $community, $statusOidIndex);
 		if (in_array($debugEnabled, array('1', 'true', 'yes', 'on'), true)) {
 			update_rrd_log(sprintf(
 				'SNMP get timing phase=gpon-rf-capability host=%s oid=%s duration=%.3fs error=%s',
@@ -1090,7 +1108,7 @@ foreach ($pendingOnuRows as $row) {
 							$rfPowerRaw = false;
 						} else {
 							$rfPowerReadAttempted = true;
-							$rfPowerRaw = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid, false);
+							$rfPowerRaw = snmp_get_rf_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid);
 							if ($rfPowerRaw === false) {
 								$gpon_rf_failed_indexes[$rfFailureKey] = true;
 							}
