@@ -102,6 +102,7 @@ $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
 $gpon_rf_source_walks = array();
+$gpon_rf_status_values = array();
 $gpon_rf_failed_indexes = array();
 $xgspon_ethernet_index_walks = array();
 $gpon_traffic_index_walks = array();
@@ -204,6 +205,27 @@ function snmp_get_rf_safe($ip, $community, $oid) {
     }
 
     return $value;
+}
+
+function snmp_get_rf_multi_safe($ip, $community, array $oids) {
+    $timeoutMs = max(100, (int) (getenv('RASEPON_RF_SNMP_TIMEOUT_MS') ?: 500));
+    $retries = max(0, (int) (getenv('RASEPON_RF_SNMP_RETRIES') ?: 0));
+    $session = new_snmp_session($ip, $community, $timeoutMs, $retries);
+    $values = @$session->get($oids);
+    $byOid = array();
+
+    if (is_array($values)) {
+        foreach ($values as $oid => $value) {
+            $byOid[ltrim((string) $oid, '.')] = $value;
+        }
+    }
+
+    $result = array();
+    foreach ($oids as $oid) {
+        $key = ltrim($oid, '.');
+        $result[$key] = isset($byOid[$key]) && $byOid[$key] !== false ? $byOid[$key] : false;
+    }
+    return $result;
 }
 
 // Batched get for multiple OIDs in one round-trip (used for ethernet octets)
@@ -387,7 +409,7 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
 }
 
 function gpon_rf_source($ip, $community, $rfIndex) {
-	global $gpon_rf_source_walks;
+	global $gpon_rf_source_walks, $gpon_rf_status_values;
 
 	$candidates = array(
 		array(
@@ -408,12 +430,16 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		}
 		$candidate = $candidates[$preferred];
 		$statusOidIndex = $candidate['status_oid'] . '.' . $rfIndex;
-		$status = snmp_get_rf_safe($ip, $community, $statusOidIndex);
+		$statusKey = $ip . '|' . $community . '|' . $statusOidIndex;
+		$status = array_key_exists($statusKey, $gpon_rf_status_values)
+			? $gpon_rf_status_values[$statusKey]
+			: snmp_get_rf_safe($ip, $community, $statusOidIndex);
 		if ((string) $status !== '1') {
 			return false;
 		}
 		return array(
 			'index' => (string) $rfIndex,
+			'status_oid' => $candidate['status_oid'],
 			'power_oid' => $candidate['power_oid'],
 		);
 	}
@@ -445,6 +471,7 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 			}
 			return array(
 				'index' => (string) $rfIndex,
+				'status_oid' => $candidate['status_oid'],
 				'power_oid' => $candidate['power_oid'],
 			);
 		}
@@ -837,6 +864,41 @@ foreach ($prefetchOidsByHost as $prefetchKey => $prefetchOids) {
 		$prefetchOids,
 		$prefetchBasesByHost[$prefetchKey] ?? array()
 	);
+}
+
+$gponRfRowsByHost = array();
+foreach ($pendingOnuRows as $rfPrefetchRow) {
+	if ($rfPrefetchRow['PON_TYPE'] !== 'GPON' || $rfPrefetchRow['RF'] !== 'Yes' ||
+		($ip_address_state[$rfPrefetchRow['IP_ADDRESS']] ?? 'down') !== 'up') {
+		continue;
+	}
+	$rfIndex = $rfPrefetchRow['PON_ONU_ID'] < 100
+		? $rfPrefetchRow['SLOT_ID'] * 10000000 + $rfPrefetchRow['PORT_ID'] * 100000 +
+			$rfPrefetchRow['PON_ONU_ID'] * 1000 + 1
+		: (3 << 28) + ($rfPrefetchRow['SLOT_ID'] * 10000000 +
+			$rfPrefetchRow['PORT_ID'] * 100000 + ($rfPrefetchRow['PON_ONU_ID'] % 100) * 1000 + 1);
+	$rfPrefetchKey = $rfPrefetchRow['IP_ADDRESS'] . '|' . $rfPrefetchRow['RO'];
+	$gponRfRowsByHost[$rfPrefetchKey][] = array(
+		'index' => (string) $rfIndex,
+	);
+}
+foreach ($gponRfRowsByHost as $rfPrefetchKey => $rfRows) {
+	list($rfIp, $rfCommunity) = explode('|', $rfPrefetchKey, 2);
+	$firstSource = gpon_rf_source($rfIp, $rfCommunity, $rfRows[0]['index']);
+	if (!is_array($firstSource)) {
+		continue;
+	}
+	$rfStatusOids = array();
+	foreach ($rfRows as $rfRow) {
+		$rfStatusOids[] = $firstSource['status_oid'] . '.' . $rfRow['index'];
+	}
+	$chunkSize = max(1, (int) (getenv('RASEPON_RF_PREFETCH_CHUNK') ?: 10));
+	foreach (array_chunk(array_values(array_unique($rfStatusOids)), $chunkSize) as $chunk) {
+		$values = snmp_get_rf_multi_safe($rfIp, $rfCommunity, $chunk);
+		foreach ($values as $oid => $value) {
+			$gpon_rf_status_values[$rfIp . '|' . $rfCommunity . '|' . $oid] = $value;
+		}
+	}
 }
 
 for ($onuPass = 1; $onuPass <= 2; $onuPass++) {

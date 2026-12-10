@@ -142,6 +142,14 @@ if (isset($argv[1])) {
                 }
                 return $result;
             }
+            if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.10.1.1.2.') === 0 ||
+                strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0)) {
+                $result = array();
+                foreach ($oids as $oid) {
+                    $result['.' . $oid] = $scenario === 'poll-onu-gpon-rf-status-missing' ? false : '1';
+                }
+                return $result;
+            }
             if ($isOnu && ((count($oids) !== 8 &&
                 strpos($oids[0], '1.3.6.1.2.1.31.1.1.1.6.') === 0) ||
                 strpos($oids[0], '1.3.6.1.4.1.8886.2.3233.3.6.1.4.1.7.') === 0 ||
