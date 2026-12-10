@@ -101,7 +101,6 @@ $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
-$rf_capability_walks = array();
 $gpon_rf_source_walks = array();
 $gpon_rf_failed_indexes = array();
 $rf_power_failures_by_pon = array();
@@ -390,25 +389,17 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
 }
 
 function onu_rf_capability($ip, $community, $capabilityOid, $rfCapabilityIndex) {
-	global $rf_capability_walks;
+	global $gpon_rf_failed_indexes;
 
-	$key = $ip . '|' . $community . '|' . $capabilityOid;
-	if (!array_key_exists($key, $rf_capability_walks)) {
-		$walk = snmp_walk_safe($ip, $community, $capabilityOid, false, false, 'onu-rf-capability');
-		$values = array();
-		if (is_array($walk)) {
-			$prefix = ltrim($capabilityOid, '.') . '.';
-			foreach ($walk as $oid => $value) {
-				$oid = ltrim((string) $oid, '.');
-				if (strpos($oid, $prefix) === 0) {
-					$values[substr($oid, strlen($prefix))] = $value;
-				}
-			}
-		}
-		$rf_capability_walks[$key] = $values;
+	$oid = $capabilityOid . '.' . $rfCapabilityIndex;
+	$key = $ip . '|' . $oid;
+	if (isset($gpon_rf_failed_indexes[$key])) {
+		return false;
 	}
-
-	$value = $rf_capability_walks[$key][(string) $rfCapabilityIndex] ?? 0;
+	$value = snmp_get_rf_safe($ip, $community, $oid);
+	if ($value === false) {
+		$gpon_rf_failed_indexes[$key] = true;
+	}
 	return is_numeric($value) && (int) $value > 0;
 }
 

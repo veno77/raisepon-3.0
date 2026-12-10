@@ -107,6 +107,10 @@ if (isset($argv[1])) {
                     strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0) {
                     return '1';
                 }
+                if (strpos($oids, '1.3.6.1.4.1.8886.18.3.6.1.1.1.46.') === 0 ||
+                    strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.1.2.1.47.') === 0) {
+                    return $scenario === 'poll-onu-rf-incapable' ? '0' : '1';
+                }
                 if (in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) &&
                     (strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.') === 0 ||
                      strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0)) {
@@ -231,15 +235,6 @@ if (isset($argv[1])) {
         }
         public function walk($oid) {
             global $index, $scenario;
-            if ($oid === '1.3.6.1.4.1.8886.18.3.6.1.1.1.46') {
-                $GLOBALS['snmpRequests'][] = $oid;
-                return array('.' . $oid . '.10100100' => $scenario === 'poll-onu-rf-incapable' ? '0' : '1');
-            }
-            if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.1.2.1.47') {
-                $GLOBALS['snmpRequests'][] = $oid;
-                return array('.' . $oid . '.2686484481.100' =>
-                    $scenario === 'poll-onu-rf-incapable' ? '0' : '1');
-            }
             if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.4') {
                 $GLOBALS['snmpRequests'][] = $oid;
                 if ($scenario === 'poll-onu-xgs-rf-missing') {
@@ -484,7 +479,7 @@ if (isset($argv[1])) {
                 }
                 if ($scenario === 'poll-onu-rf-incapable') {
                     $capabilityRequests = array_filter($snmpRequests, function ($request) {
-                        return $request === '1.3.6.1.4.1.8886.18.3.6.1.1.1.46';
+                        return $request === '1.3.6.1.4.1.8886.18.3.6.1.1.1.46.10100100';
                     });
                     if (!$capabilityRequests) {
                         throw new RuntimeException('RF capability used the wrong ONU index');
