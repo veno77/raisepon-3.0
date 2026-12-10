@@ -389,6 +389,11 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 			return false;
 		}
 		$candidate = $candidates[$preferred];
+		$statusOidIndex = $candidate['status_oid'] . '.' . $rfIndex;
+		$status = snmp_get_safe($ip, $community, $statusOidIndex, false);
+		if ((string) $status !== '1') {
+			return false;
+		}
 		return array(
 			'index' => (string) $rfIndex,
 			'power_oid' => $candidate['power_oid'],
@@ -417,6 +422,9 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		if ($status !== false) {
 			$gpon_rf_source_walks[$capabilityKey] = $candidateIndex;
 			$gpon_rf_source_walks[$key] = true;
+			if ((string) $status !== '1') {
+				return false;
+			}
 			return array(
 				'index' => (string) $rfIndex,
 				'power_oid' => $candidate['power_oid'],

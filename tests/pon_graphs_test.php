@@ -98,6 +98,15 @@ if (isset($argv[1])) {
                      strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0)) {
                     return false;
                 }
+                if ($scenario === 'poll-onu-gpon-rf-status-missing' &&
+                    (strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.2.') === 0 ||
+                     strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0)) {
+                    return false;
+                }
+                if (strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.2.') === 0 ||
+                    strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0) {
+                    return '1';
+                }
                 if (in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) &&
                     (strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.') === 0 ||
                      strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0)) {
@@ -330,7 +339,8 @@ if (isset($argv[1])) {
                     'ID' => 10, 'SN' => 'TESTONU', 'PORTS' => $scenario === 'poll-onu-partial' ? 2 : 1,
                     'HGU' => in_array($scenario, array('poll-onu-hgu', 'poll-onu-xgs-hgu'), true) ? 'Yes' : 'No',
                     'RF' => in_array($scenario, array('poll-onu-xgs', 'poll-onu-rf-missing',
-                        'poll-onu-xgs-rf-missing', 'poll-onu-gpon-rf-unsupported'), true) ? 'Yes' : 'No',
+                        'poll-onu-xgs-rf-missing', 'poll-onu-gpon-rf-unsupported',
+                        'poll-onu-gpon-rf-status-missing'), true) ? 'Yes' : 'No',
                     'IP_ADDRESS' => '192.0.2.1', 'RO' => 'mock', 'PON_TYPE' => $portType,
                     'SLOT_ID' => 1, 'PORT_ID' => 1, 'PON_ONU_ID' => $scenario === 'poll-onu-low' ? 10 : 100,
                 )));
@@ -426,6 +436,16 @@ if (isset($argv[1])) {
                     });
                     if ($rfOids) {
                         throw new RuntimeException('Unavailable GPON RF row was polled directly');
+                    }
+                }
+                if ($scenario === 'poll-onu-gpon-rf-status-missing') {
+                    $rfOids = array_filter($snmpRequests, function ($request) {
+                        return is_string($request) &&
+                            (strpos($request, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0 ||
+                             strpos($request, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.8.') === 0);
+                    });
+                    if ($rfOids) {
+                        throw new RuntimeException('Missing GPON RF status row triggered a power poll');
                     }
                 }
             }
@@ -546,7 +566,7 @@ if (isset($argv[1])) {
                 $expectedPower = in_array($scenario, array('poll-onu-power-fail', 'poll-onu-counters-fail'), true) ? array() :
                     array('N:' . $recvPower . ':-20:' . (
                         in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing',
-                            'poll-onu-gpon-rf-unsupported'), true)
+                            'poll-onu-gpon-rf-unsupported', 'poll-onu-gpon-rf-status-missing'), true)
                             ? 'U' : ($scenario === 'poll-onu-xgs' ? '100' : '0')
                     ));
                 if ($power !== $expectedPower) { throw new RuntimeException('Incorrect ONU power update'); }
@@ -735,7 +755,7 @@ if (isset($argv[1])) {
 
 foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
-    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-gpon-rf-unsupported', 'poll-onu-gpon-unsupported', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
+    'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-gpon-rf-unsupported', 'poll-onu-gpon-rf-status-missing', 'poll-onu-gpon-unsupported', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',
     'poll-temp-negative', 'poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing', 'poll-temp-ambiguous', 'poll-temp-read-failure', 'poll-temp-invalid', 'poll-temp-partial', 'poll-temp-extra',
     'poll-temp-tune', 'poll-temp-tune-failure', 'poll-temp-unbounded', 'poll-temp-info-failure',
