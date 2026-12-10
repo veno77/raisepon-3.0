@@ -386,29 +386,35 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 			'power_oid' => get_oid_cached('onu_rf_rx_power_legacy_oid', 'GPON'),
 		),
 	);
-	foreach ($candidates as $candidate) {
+	$capabilityKey = $ip . '|' . $community . '|gpon-rf-capability';
+	$candidateIndexes = array(0, 1);
+	if (array_key_exists($capabilityKey, $gpon_rf_source_walks)) {
+		$preferred = $gpon_rf_source_walks[$capabilityKey];
+		if ($preferred === false) {
+			return false;
+		}
+		$candidateIndexes = array($preferred);
+	}
+	foreach ($candidateIndexes as $candidateIndex) {
+		$candidate = $candidates[$candidateIndex];
 		$statusOid = $candidate['status_oid'];
 		$key = $ip . '|' . $community . '|' . $statusOid;
-		if (!array_key_exists($key, $gpon_rf_source_walks)) {
-			$walk = snmp_walk_safe($ip, $community, $statusOid, false, false, 'gpon-rf-index');
-			$indexes = array();
-			$prefix = ltrim($statusOid, '.') . '.';
-			if (is_array($walk)) {
-				foreach ($walk as $oid => $value) {
-					$oid = ltrim((string) $oid, '.');
-					if (strpos($oid, $prefix) === 0) {
-						$indexes[] = substr($oid, strlen($prefix));
-					}
-				}
-			}
-			$gpon_rf_source_walks[$key] = $indexes;
+		if (isset($gpon_rf_source_walks[$key]) && $gpon_rf_source_walks[$key] === false) {
+			continue;
 		}
-		if (in_array((string) $rfIndex, $gpon_rf_source_walks[$key], true)) {
+		$status = snmp_get_safe($ip, $community, $statusOid . '.' . $rfIndex);
+		if ($status !== false) {
+			$gpon_rf_source_walks[$capabilityKey] = $candidateIndex;
+			$gpon_rf_source_walks[$key] = true;
 			return array(
 				'index' => (string) $rfIndex,
 				'power_oid' => $candidate['power_oid'],
 			);
 		}
+		$gpon_rf_source_walks[$key] = false;
+	}
+	if (!isset($gpon_rf_source_walks[$capabilityKey])) {
+		$gpon_rf_source_walks[$capabilityKey] = false;
 	}
 	return false;
 }

@@ -93,6 +93,11 @@ if (isset($argv[1])) {
                 if ($scenario === 'view-status-failure' && $oids === '1.3.6.1.4.1.8886.2.1.1.21.0') {
                     return false;
                 }
+                if ($scenario === 'poll-onu-gpon-rf-unsupported' &&
+                    (strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.2.') === 0 ||
+                     strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.6.7.2.1.2.') === 0)) {
+                    return false;
+                }
                 if (in_array($scenario, array('poll-onu-rf-missing', 'poll-onu-xgs-rf-missing'), true) &&
                     (strpos($oids, '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.10.') === 0 ||
                      strpos($oids, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0)) {
