@@ -101,6 +101,7 @@ $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
+$rf_capability_walks = array();
 $gpon_rf_source_walks = array();
 $gpon_rf_failed_indexes = array();
 $rf_power_failures_by_pon = array();
@@ -386,6 +387,29 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
     	}
     }
     return false;
+}
+
+function onu_rf_capability($ip, $community, $capabilityOid, $rfCapabilityIndex) {
+	global $rf_capability_walks;
+
+	$key = $ip . '|' . $community . '|' . $capabilityOid;
+	if (!array_key_exists($key, $rf_capability_walks)) {
+		$walk = snmp_walk_safe($ip, $community, $capabilityOid, false, false, 'onu-rf-capability');
+		$values = array();
+		if (is_array($walk)) {
+			$prefix = ltrim($capabilityOid, '.') . '.';
+			foreach ($walk as $oid => $value) {
+				$oid = ltrim((string) $oid, '.');
+				if (strpos($oid, $prefix) === 0) {
+					$values[substr($oid, strlen($prefix))] = $value;
+				}
+			}
+		}
+		$rf_capability_walks[$key] = $values;
+	}
+
+	$value = $rf_capability_walks[$key][(string) $rfCapabilityIndex] ?? 0;
+	return is_numeric($value) && (int) $value > 0;
 }
 
 function gpon_rf_source($ip, $community, $rfIndex) {
@@ -777,22 +801,6 @@ foreach ($pendingOnuRows as $prefetchRow) {
 	$oids[] = $prefetchRow['PON_TYPE'] === 'EPON'
 		? get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $bigIndex
 		: get_oid_cached('onu_register_distance_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex;
-	if ($prefetchRow['RF'] === 'Yes' && $prefetchRow['PON_TYPE'] !== 'EPON') {
-		$rfCapabilityIndex = $prefetchRow['PON_TYPE'] === 'XGSPON'
-			? $snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']) .
-				'.' . $prefetchRow['PON_ONU_ID']
-			: (string) (
-				$prefetchRow['SLOT_ID'] * 10000000 +
-				$prefetchRow['PORT_ID'] * 100000 +
-				$prefetchRow['PON_ONU_ID']
-			);
-		$oids[] = get_oid_cached('onu_rf_capability_oid', $prefetchRow['PON_TYPE']) .
-			'.' . $rfCapabilityIndex;
-		if ($prefetchRow['PON_TYPE'] === 'GPON') {
-			$oids[] = get_oid_cached('onu_rf_capability_legacy_oid', 'GPON') .
-				'.' . $rfCapabilityIndex;
-		}
-	}
 	$prefetchOidsByHost[$prefetchKey] = array_merge(
 		$prefetchOidsByHost[$prefetchKey] ?? array(),
 		$oids
@@ -1091,25 +1099,12 @@ foreach ($pendingOnuRows as $row) {
 							$row['PORT_ID'] * 100000 +
 							$row['PON_ONU_ID']
 						);
-					$rfCapabilityOids = array();
-					if ($row['PON_TYPE'] !== 'EPON') {
-						$rfCapabilityOids[] = get_oid_cached(
-							'onu_rf_capability_oid',
-							$row['PON_TYPE']
-						) . '.' . $rfCapabilityIndex;
-						if ($row['PON_TYPE'] === 'GPON') {
-							$rfCapabilityOids[] = get_oid_cached(
-								'onu_rf_capability_legacy_oid',
-								'GPON'
-							) . '.' . $rfCapabilityIndex;
-						}
-					}
-					$rfCapabilities = $rfCapabilityOids
-						? snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], $rfCapabilityOids)
-						: array(1);
-					$rfAvailable = count(array_filter($rfCapabilities, function ($capability) {
-						return is_numeric($capability) && (int) $capability > 0;
-					})) > 0;
+					$rfAvailable = $row['PON_TYPE'] === 'EPON' || onu_rf_capability(
+						$row['IP_ADDRESS'],
+						$row['RO'],
+						get_oid_cached('onu_rf_capability_oid', $row['PON_TYPE']),
+						$rfCapabilityIndex
+					);
 					if ($row['PON_TYPE'] == "GPON") {
 						if ($rfAvailable) {
 							$rfAvailable = gpon_rf_source(
