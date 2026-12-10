@@ -180,7 +180,7 @@ function snmp_get_safe($ip, $community, $oid) {
 }
 
 // Batched get for multiple OIDs in one round-trip (used for ethernet octets)
-function snmp_get_multi_safe($ip, $community, array $oids) {
+function snmp_get_multi_safe($ip, $community, array $oids, $countTimeout = true) {
     $session = new_snmp_session($ip, $community);
     $values = @$session->get($oids);
 
@@ -203,7 +203,9 @@ function snmp_get_multi_safe($ip, $community, array $oids) {
     }
     $error = $session->getError();
     if ($missing || $error) {
-        record_snmp_timeout($ip, $error);
+        if ($countTimeout) {
+            record_snmp_timeout($ip, $error);
+        }
         update_rrd_log("SNMP multi-get failed or returned incomplete results for $ip oids=" . implode(',', $missing ?: $oids)
             . ': ' . ($error ?: 'Missing or invalid response OIDs.'));
     }
@@ -1311,8 +1313,8 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$ifHCInOctetsOID  = get_oid_cached("ifHCInOctets", "OLT");
 		$ifHCOutOctetsOID = get_oid_cached("ifHCOutOctets", "OLT");
 
-		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID);
-		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID);
+		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID, true, false);
+		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID, true, false);
 
 		$portStats = [];
 		if (!is_array($inOctets) || !is_array($outOctets)) {
@@ -1563,7 +1565,7 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			$ifHCInBroadcastPkts, $ifHCOutBroadcastPkts,
 			$ifHCInMulticastPkts, $ifHCOutMulticastPkts,
 		);
-		$ponCounterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $ponCounterOids);
+		$ponCounterValues = snmp_get_multi_safe($row['IP_ADDRESS'], $row['RO'], $ponCounterOids, false);
 		$ponRrds = array($rrd_name, $rrd_unicast, $rrd_broadcast, $rrd_multicast);
 		foreach ($ponRrds as $counterIndex => $rrdFile) {
 			if ($counterIndex === 0 && isset($updatedTrafficRrds[$rrdFile])) {
