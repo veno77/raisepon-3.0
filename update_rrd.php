@@ -60,6 +60,11 @@ function start_poll_worker($ip) {
 }
 
 if ($pollWorkerIp !== null) {
+	$pollWorkerIp = (string) $pollWorkerIp;
+	$debugWalks = strtolower((string) getenv('RASEPON_DEBUG_SNMP_WALKS'));
+	if (in_array($debugWalks, array('1', 'true', 'yes', 'on'), true)) {
+		update_rrd_log("SNMP walk diagnostics enabled for worker $pollWorkerIp.");
+	}
 	register_shutdown_function(function () use ($pollWorkerIp, $pollStartedAt) {
 		update_rrd_log(sprintf('ONU poll worker for %s completed in %.2f seconds.', $pollWorkerIp, microtime(true) - $pollStartedAt));
 	});
@@ -217,16 +222,19 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
     global $snmp_prefetch_values, $onu_poll_paused_hosts;
 
     $uniqueOids = array_values(array_unique($oids));
-    foreach (array_values(array_unique($bases)) as $base) {
-        if (!empty($onu_poll_paused_hosts[$ip])) {
-            break;
-        }
-        $walk = snmp_walk_safe($ip, $community, $base, false, false, 'onu-metric-prefetch');
-        if (!is_array($walk)) {
-            continue;
-        }
-        foreach ($walk as $oid => $value) {
-            $snmp_prefetch_values[$ip . '|' . ltrim((string) $oid, '.')] = $value;
+    $useWalkPrefetch = strtolower((string) getenv('RASEPON_USE_WALK_PREFETCH'));
+    if (in_array($useWalkPrefetch, array('1', 'true', 'yes', 'on'), true)) {
+        foreach (array_values(array_unique($bases)) as $base) {
+            if (!empty($onu_poll_paused_hosts[$ip])) {
+                break;
+            }
+            $walk = snmp_walk_safe($ip, $community, $base, false, false, 'onu-metric-prefetch');
+            if (!is_array($walk)) {
+                continue;
+            }
+            foreach ($walk as $oid => $value) {
+                $snmp_prefetch_values[$ip . '|' . ltrim((string) $oid, '.')] = $value;
+            }
         }
     }
     $uniqueOids = array_values(array_filter($uniqueOids, function ($oid) use ($ip, $snmp_prefetch_values) {
