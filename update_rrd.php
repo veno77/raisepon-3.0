@@ -103,6 +103,7 @@ $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
 $gpon_rf_source_walks = array();
 $gpon_rf_failed_indexes = array();
+$gpon_rf_power_failures = array();
 $xgspon_ethernet_index_walks = array();
 $gpon_traffic_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
@@ -1087,12 +1088,20 @@ foreach ($pendingOnuRows as $row) {
 					} else {
 						$rfPowerReadAttempted = true;
 						$rfFailureKey = $row['IP_ADDRESS'] . '|' . $rf_input_power_oid;
-						if (isset($gpon_rf_failed_indexes[$rfFailureKey])) {
+						$rfHostKey = $row['IP_ADDRESS'] . '|' . $rf_input_power_oid;
+						$rfHostKey = substr($rfHostKey, 0, strrpos($rfHostKey, '.'));
+						$rfDisabled = ($gpon_rf_power_failures[$rfHostKey] ?? 0) >= 2;
+						if ($rfDisabled || isset($gpon_rf_failed_indexes[$rfFailureKey])) {
 							$rfPowerRaw = false;
 						} else {
 							$rfPowerRaw = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid, false);
 							if ($rfPowerRaw === false) {
 								$gpon_rf_failed_indexes[$rfFailureKey] = true;
+								$gpon_rf_power_failures[$rfHostKey] =
+									($gpon_rf_power_failures[$rfHostKey] ?? 0) + 1;
+								if ($gpon_rf_power_failures[$rfHostKey] === 2 && $debugTraffic) {
+									update_rrd_log("Disabling ONU RF power reads for $rfHostKey after repeated failures.");
+								}
 							}
 						}
 					}
