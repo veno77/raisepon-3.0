@@ -102,9 +102,6 @@ $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
 $xgspon_rf_status_walks = array();
 $gpon_rf_source_walks = array();
-$gpon_rf_failed_indexes = array();
-$rf_power_failures_by_pon = array();
-$rf_power_pon_disabled_logged = array();
 $xgspon_ethernet_index_walks = array();
 $gpon_traffic_index_walks = array();
 $snmp_timeout_pause_threshold = 3;
@@ -195,7 +192,7 @@ function snmp_get_safe($ip, $community, $oid, $countTimeout = true) {
 }
 
 function snmp_get_rf_safe($ip, $community, $oid, &$error = null) {
-    $timeoutMs = max(100, (int) (getenv('RASEPON_RF_SNMP_TIMEOUT_MS') ?: 500));
+    $timeoutMs = max(100, (int) (getenv('RASEPON_RF_SNMP_TIMEOUT_MS') ?: 1500));
     $retries = max(0, (int) (getenv('RASEPON_RF_SNMP_RETRIES') ?: 0));
     $session = new_snmp_session($ip, $community, $timeoutMs, $retries);
     $value = @$session->get($oid);
@@ -1103,31 +1100,8 @@ foreach ($pendingOnuRows as $row) {
 							update_rrd_log("ONU CATV row $rfReason for $ip_address index=$catv_input_id; RF power not polled.");
 						}
 					} else {
-						$rfFailureKey = $row['IP_ADDRESS'] . '|' . $rf_input_power_oid;
-						$rfPowerBase = substr($rf_input_power_oid, 0, strrpos($rf_input_power_oid, '.'));
-						$rfPonKey = $row['IP_ADDRESS'] . '|' . $rfPowerBase . '|' .
-							$row['SLOT_ID'] . '|' . $row['PORT_ID'];
-						$rfFailureLimit = max(1, (int) (getenv('RASEPON_RF_POWER_FAILURE_LIMIT') ?: 3));
-						$rfPonDisabled = ($rf_power_failures_by_pon[$rfPonKey] ?? 0) >= $rfFailureLimit;
-						if ($rfPonDisabled || isset($gpon_rf_failed_indexes[$rfFailureKey])) {
-							$rfPowerRaw = false;
-						} else {
-							$rfPowerReadAttempted = true;
-							$rfPowerRaw = snmp_get_rf_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid);
-							if ($rfPowerRaw === false) {
-								$gpon_rf_failed_indexes[$rfFailureKey] = true;
-								$rf_power_failures_by_pon[$rfPonKey] =
-									($rf_power_failures_by_pon[$rfPonKey] ?? 0) + 1;
-								if ($rf_power_failures_by_pon[$rfPonKey] >= $rfFailureLimit &&
-									!isset($rf_power_pon_disabled_logged[$rfPonKey])) {
-									$rf_power_pon_disabled_logged[$rfPonKey] = true;
-									update_rrd_log(
-										"Pausing ONU RF power reads for $ip_address slot={$row['SLOT_ID']} " .
-										"port={$row['PORT_ID']} after $rfFailureLimit failures this cycle."
-									);
-								}
-							}
-						}
+						$rfPowerReadAttempted = true;
+						$rfPowerRaw = snmp_get_rf_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid);
 					}
 				}
 				$olt_rx_power = is_numeric($oltRxRaw) ? round($oltRxRaw / 10, 4) : false;
