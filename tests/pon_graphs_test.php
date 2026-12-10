@@ -483,9 +483,8 @@ if (isset($argv[1])) {
             }
             if ($scenario === 'poll-onu-timeout-circuit') {
                 $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
-                if ($requested !== array('1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001',
-                    '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10102001')) {
-                    throw new RuntimeException('ONU timeout circuit breaker did not pause the OLT and retry once');
+                if (count($requested) !== 1 || $requested[0] !== '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.10101001') {
+                    throw new RuntimeException('Degraded OLT was retried instead of being paused');
                 }
             } elseif ($scenario === 'poll-onu-status-bulk') {
                 $statusGets = array();
@@ -511,12 +510,8 @@ if (isset($argv[1])) {
                 $requested = array_map(function ($request) { return $request[0]; }, $ethernetRequests);
                 $requested = array_values(array_unique($requested));
                 sort($requested);
-                $expected = array();
-                foreach (array(1, 2, 3, 4, 5) as $onuId) {
-                    $expected[] = '1.3.6.1.4.1.8886.18.3.6.5.2.1.2.1010' . $onuId . '001';
-                }
-                if ($requested !== $expected) {
-                    throw new RuntimeException('Deferred ONUs were not retried after the cool-down');
+                if ($requested) {
+                    throw new RuntimeException('Degraded OLT retried ONU polling in the same cycle');
                 }
             } elseif (in_array($scenario, array('poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu'), true)) {
                 if ($ethernetRequests) { throw new RuntimeException('Unexpected ONU Ethernet poll'); }

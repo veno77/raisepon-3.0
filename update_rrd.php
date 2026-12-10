@@ -172,13 +172,15 @@ function record_snmp_timeout($ip, $error) {
     }
 }
 
-function snmp_get_safe($ip, $community, $oid) {
+function snmp_get_safe($ip, $community, $oid, $countTimeout = true) {
     $session = new_snmp_session($ip, $community);
     $value = @$session->get($oid);
 
     if ($value === false) {
         $error = $session->getError() ?: 'No successful response.';
-        record_snmp_timeout($ip, $error);
+        if ($countTimeout) {
+            record_snmp_timeout($ip, $error);
+        }
         update_rrd_log("SNMP get failed for $ip oid=$oid: " . $error);
     }
 
@@ -402,7 +404,19 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		if (isset($gpon_rf_source_walks[$key]) && $gpon_rf_source_walks[$key] === false) {
 			continue;
 		}
-		$status = snmp_get_safe($ip, $community, $statusOid . '.' . $rfIndex);
+		$statusOidIndex = $statusOid . '.' . $rfIndex;
+		$debugEnabled = strtolower((string) getenv('RASEPON_DEBUG_SNMP_WALKS'));
+		$startedAt = microtime(true);
+		$status = snmp_get_safe($ip, $community, $statusOidIndex, false);
+		if (in_array($debugEnabled, array('1', 'true', 'yes', 'on'), true)) {
+			update_rrd_log(sprintf(
+				'SNMP get timing phase=gpon-rf-capability host=%s oid=%s duration=%.3fs error=%s',
+				$ip,
+				$statusOidIndex,
+				microtime(true) - $startedAt,
+				$status === false ? 'failed' : 'none'
+			));
+		}
 		if ($status !== false) {
 			$gpon_rf_source_walks[$capabilityKey] = $candidateIndex;
 			$gpon_rf_source_walks[$key] = true;
@@ -1246,7 +1260,7 @@ foreach ($pendingOnuRows as $row) {
 		usleep($onu_poll_delay_ms * 1000);
 	}
 }
-if ($onuPass === 1 && $deferredOnuRows) {
+if ($onuPass === 1 && $deferredOnuRows && empty($onu_poll_paused_hosts)) {
 	$elapsed = microtime(true) - $pollStartedAt;
 	if ($elapsed + $onu_retry_delay_seconds >= $onu_retry_budget_seconds) {
 		update_rrd_log(sprintf('Not retrying %d ONU(s) on paused OLTs: %.0f seconds elapsed, retry budget is %d seconds.', count($deferredOnuRows), $elapsed, $onu_retry_budget_seconds));
@@ -1340,72 +1354,6 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 
 
 	if ($ip_address_state[$ip_address] == "up") {
-		$ethernet_port_info = array();
-
-		$ifHCInOctetsOID  = get_oid_cached("ifHCInOctets", "OLT");
-		$ifHCOutOctetsOID = get_oid_cached("ifHCOutOctets", "OLT");
-
-		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID, true, false, 'olt-if-in');
-		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID, true, false, 'olt-if-out');
-
-		$portStats = [];
-		if (!is_array($inOctets) || !is_array($outOctets)) {
-			update_rrd_log("SNMP walk failed for OLT: $ip_address");
-		} else {
-			foreach ($inOctets as $oid => $value) {
-				$index = (int)substr(strrchr($oid, '.'), 1);
-				$portStats[$index]['in'] = $value;
-			}
-
-			foreach ($outOctets as $oid => $value) {
-				$index = (int)substr(strrchr($oid, '.'), 1);
-				$portStats[$index]['out'] = $value;
-			}
-		}
-
-		foreach ($portStats as $index => $stats) {
-			$in = $stats['in'] ?? null;
-			$out = $stats['out'] ?? null;
-			if (!is_scalar($in) || !is_scalar($out) ||
-				!preg_match('/^\d+$/D', (string) $in) || !preg_match('/^\d+$/D', (string) $out)) {
-				update_rrd_log("Invalid interface traffic counters for $ip_address index=$index");
-				continue;
-			}
-
-			$rrd_name = __DIR__ . "/rrd/" . $ip_address . "_" . $index . "_traffic.rrd";
-
-			if (!is_file($rrd_name)) {
-				$opts = [
-					"--step", "300",
-					"--start", "0",
-					"DS:input:DERIVE:1800:0:U",
-					"DS:output:DERIVE:1800:0:U",
-					"RRA:AVERAGE:0.5:1:600",
-					"RRA:AVERAGE:0.5:6:700",
-					"RRA:AVERAGE:0.5:24:775",
-					"RRA:AVERAGE:0.5:288:797",
-					"RRA:MAX:0.5:1:600",
-					"RRA:MAX:0.5:6:700",
-					"RRA:MAX:0.5:24:775",
-					"RRA:MAX:0.5:288:797"
-				];
-
-				$ret = rrd_create($rrd_name, $opts);
-
-				if ($ret == 0) {
-					echo update_rrd_log_message("RRD create error: " . rrd_error()) . "\n";
-					continue;
-				}
-			}
-
-			$ret = rrd_update($rrd_name, ["N:$in:$out"]);
-
-			if ($ret == 0) {
-				echo update_rrd_log_message("RRD update error: " . rrd_error()) . "\n";
-			} else {
-				$updatedTrafficRrds[$rrd_name] = true;
-			}
-		}
 		if ($olt_type == "XGSPON") {
 			$temperatureData = xgspon_temperature_readings($row['IP_ADDRESS'], $row['RO']);
 			$olt_temp = null;
