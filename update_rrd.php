@@ -337,7 +337,7 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
 
     $key = $ip . '|' . $community . '|' . $statusOid;
     if (!array_key_exists($key, $xgspon_rf_status_walks)) {
-    	$walk = snmp_walk_safe($ip, $community, $statusOid, true, true, 'xgspon-rf-index');
+        $walk = snmp_walk_safe($ip, $community, $statusOid, true, true, 'xgspon-rf-index');
     	if (!is_array($walk)) {
     		return null;
     	}
