@@ -474,6 +474,14 @@ if (isset($argv[1])) {
                     }
                 }
                 if ($scenario === 'poll-onu-rf-incapable') {
+                    $capabilityRequests = array_filter($snmpRequests, function ($request) {
+                        return is_array($request) && count(array_filter($request, function ($oid) {
+                            return strpos($oid, '1.3.6.1.4.1.8886.18.3.6.1.1.1.46.10100100') === 0;
+                        })) > 0;
+                    });
+                    if (!$capabilityRequests) {
+                        throw new RuntimeException('RF capability used the wrong ONU index');
+                    }
                     $rfOids = array_filter($snmpRequests, function ($request) {
                         return is_string($request) &&
                             (strpos($request, '1.3.6.1.4.1.8886.18.3.6.10.1.1.8.') === 0 ||

@@ -781,7 +781,11 @@ foreach ($pendingOnuRows as $prefetchRow) {
 		$rfCapabilityIndex = $prefetchRow['PON_TYPE'] === 'XGSPON'
 			? $snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']) .
 				'.' . $prefetchRow['PON_ONU_ID']
-			: $bigIndex;
+			: (string) (
+				$prefetchRow['SLOT_ID'] * 10000000 +
+				$prefetchRow['PORT_ID'] * 100000 +
+				$prefetchRow['PON_ONU_ID']
+			);
 		$oids[] = get_oid_cached('onu_rf_capability_oid', $prefetchRow['PON_TYPE']) .
 			'.' . $rfCapabilityIndex;
 		if ($prefetchRow['PON_TYPE'] === 'GPON') {
@@ -1082,7 +1086,11 @@ foreach ($pendingOnuRows as $row) {
 				if ($rf == "Yes") {
 					$rfCapabilityIndex = $row['PON_TYPE'] === 'XGSPON'
 						? $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']) . '.' . $row['PON_ONU_ID']
-						: $big_onu_id;
+						: (string) (
+							$row['SLOT_ID'] * 10000000 +
+							$row['PORT_ID'] * 100000 +
+							$row['PON_ONU_ID']
+						);
 					$rfCapabilityOids = array();
 					if ($row['PON_TYPE'] !== 'EPON') {
 						$rfCapabilityOids[] = get_oid_cached(
