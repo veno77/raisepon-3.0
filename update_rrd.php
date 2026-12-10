@@ -1086,20 +1086,20 @@ foreach ($pendingOnuRows as $row) {
 							update_rrd_log("ONU CATV row $rfReason for $ip_address index=$catv_input_id; RF power not polled.");
 						}
 					} else {
-						$rfPowerReadAttempted = true;
 						$rfFailureKey = $row['IP_ADDRESS'] . '|' . $rf_input_power_oid;
-						$rfHostKey = $row['IP_ADDRESS'] . '|' . $rf_input_power_oid;
+						$rfHostKey = $rfFailureKey;
 						$rfHostKey = substr($rfHostKey, 0, strrpos($rfHostKey, '.'));
 						$rfDisabled = ($gpon_rf_power_failures[$rfHostKey] ?? 0) >= 2;
 						if ($rfDisabled || isset($gpon_rf_failed_indexes[$rfFailureKey])) {
 							$rfPowerRaw = false;
 						} else {
+							$rfPowerReadAttempted = true;
 							$rfPowerRaw = snmp_get_safe($row['IP_ADDRESS'], $row['RO'], $rf_input_power_oid, false);
 							if ($rfPowerRaw === false) {
 								$gpon_rf_failed_indexes[$rfFailureKey] = true;
 								$gpon_rf_power_failures[$rfHostKey] =
 									($gpon_rf_power_failures[$rfHostKey] ?? 0) + 1;
-								if ($gpon_rf_power_failures[$rfHostKey] === 2 && $debugTraffic) {
+								if ($gpon_rf_power_failures[$rfHostKey] === 2) {
 									update_rrd_log("Disabling ONU RF power reads for $rfHostKey after repeated failures.");
 								}
 							}
