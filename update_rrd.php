@@ -221,7 +221,7 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
         if (!empty($onu_poll_paused_hosts[$ip])) {
             break;
         }
-        $walk = snmp_walk_safe($ip, $community, $base, false, false);
+        $walk = snmp_walk_safe($ip, $community, $base, false, false, 'onu-metric-prefetch');
         if (!is_array($walk)) {
             continue;
         }
@@ -282,9 +282,22 @@ function snmp_get_multi_prefetched($ip, $community, array $oids) {
     return $result;
 }
 
-function snmp_walk_safe($ip, $community, $oid, $logFailure = true, $countTimeout = true) {
+function snmp_walk_safe($ip, $community, $oid, $logFailure = true, $countTimeout = true, $phase = 'generic') {
+    $startedAt = microtime(true);
     $session = new_snmp_session($ip, $community);
     $value = @$session->walk($oid);
+    $debugEnabled = strtolower((string) getenv('RASEPON_DEBUG_SNMP_WALKS'));
+    if (in_array($debugEnabled, array('1', 'true', 'yes', 'on'), true)) {
+        update_rrd_log(sprintf(
+            'SNMP walk timing phase=%s host=%s oid=%s duration=%.3fs rows=%s error=%s',
+            $phase,
+            $ip,
+            $oid,
+            microtime(true) - $startedAt,
+            is_array($value) ? (string) count($value) : 'null',
+            $session->getError() ?: 'none'
+        ));
+    }
 
     if (!is_array($value)) {
         if ($countTimeout) {
@@ -306,7 +319,7 @@ function onu_status_from_walk($ip, $community, $ponType, $statusOid, $onuIndex) 
     $key = $ip . '|' . $ponType;
     if (!isset($onu_status_walks[$key])) {
         $onu_status_walks[$key] = array();
-        $walk = snmp_walk_safe($ip, $community, $statusOid, true, false);
+        $walk = snmp_walk_safe($ip, $community, $statusOid, true, false, 'onu-status');
         if (is_array($walk)) {
             foreach ($walk as $oid => $value) {
                 $oid = (string) $oid;
@@ -324,7 +337,7 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
 
     $key = $ip . '|' . $community . '|' . $statusOid;
     if (!array_key_exists($key, $xgspon_rf_status_walks)) {
-    	$walk = snmp_walk_safe($ip, $community, $statusOid);
+    	$walk = snmp_walk_safe($ip, $community, $statusOid, true, true, 'xgspon-rf-index');
     	if (!is_array($walk)) {
     		return null;
     	}
@@ -369,7 +382,7 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		$statusOid = $candidate['status_oid'];
 		$key = $ip . '|' . $community . '|' . $statusOid;
 		if (!array_key_exists($key, $gpon_rf_source_walks)) {
-			$walk = snmp_walk_safe($ip, $community, $statusOid, false, false);
+			$walk = snmp_walk_safe($ip, $community, $statusOid, false, false, 'gpon-rf-index');
 			$indexes = array();
 			$prefix = ltrim($statusOid, '.') . '.';
 			if (is_array($walk)) {
@@ -397,7 +410,7 @@ function xgspon_ethernet_indexes($ip, $community, $statsOid, $ponIfIndex, $onuId
 
     $key = $ip . '|' . $community . '|' . $statsOid;
     if (!array_key_exists($key, $xgspon_ethernet_index_walks)) {
-        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false);
+        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false, 'xgspon-ethernet-index');
         if (!is_array($walk)) {
             return null;
         }
@@ -428,7 +441,7 @@ function gpon_traffic_index_available($ip, $community, $statsOid, $onuIndex) {
 
     $key = $ip . '|' . $community . '|' . $statsOid;
     if (!array_key_exists($key, $gpon_traffic_index_walks)) {
-        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false);
+        $walk = snmp_walk_safe($ip, $community, $statsOid, true, false, 'gpon-traffic-index');
         if (!is_array($walk)) {
             $gpon_traffic_index_walks[$key] = array();
             return false;
@@ -449,7 +462,7 @@ function gpon_traffic_index_available($ip, $community, $statsOid, $onuIndex) {
 
 function xgspon_temperature_readings($ip, $community) {
     $descriptionOid = get_oid_cached('olt_temp_description_oid', 'XGSPON_OLT');
-    $descriptions = snmp_walk_safe($ip, $community, $descriptionOid);
+    $descriptions = snmp_walk_safe($ip, $community, $descriptionOid, true, true, 'xgspon-temperature');
     if (!is_array($descriptions)) {
         return false;
     }
@@ -1318,8 +1331,8 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 		$ifHCInOctetsOID  = get_oid_cached("ifHCInOctets", "OLT");
 		$ifHCOutOctetsOID = get_oid_cached("ifHCOutOctets", "OLT");
 
-		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID, true, false);
-		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID, true, false);
+		$inOctets  = snmp_walk_safe($ip_address, $row['RO'], $ifHCInOctetsOID, true, false, 'olt-if-in');
+		$outOctets = snmp_walk_safe($ip_address, $row['RO'], $ifHCOutOctetsOID, true, false, 'olt-if-out');
 
 		$portStats = [];
 		if (!is_array($inOctets) || !is_array($outOctets)) {
