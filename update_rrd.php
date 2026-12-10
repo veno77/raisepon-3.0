@@ -262,16 +262,8 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
         })) === 0;
         if ($allFailed) {
             $failedKey = ltrim($chunk[0], '.');
-            update_rrd_log("Stopping ONU prefetch for $ip after failed batch starting with $failedKey.");
-            $remainingStarted = false;
-            foreach ($uniqueOids as $remainingOid) {
-                if ($remainingOid === $chunk[0]) {
-                    $remainingStarted = true;
-                }
-                if ($remainingStarted) {
-                    $snmp_prefetch_values[$ip . '|' . ltrim($remainingOid, '.')] = false;
-                }
-            }
+            $onu_poll_paused_hosts[$ip] = true;
+            update_rrd_log("Pausing ONU polling for $ip after prefetch failed at $failedKey; remaining ONUs will be retried next run.");
             break;
         }
         if ($batchDelayMs > 0) {
