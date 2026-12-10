@@ -26,7 +26,7 @@ function debug_onu_traffic_enabled($serial) {
 }
 
 $pollStartedAt = microtime(true);
-$pollWorkerBudgetSeconds = max(30, (int) (getenv('RASEPON_POLL_WORKER_BUDGET') ?: 240));
+$pollWorkerBudgetSeconds = max(60, (int) (getenv('RASEPON_POLL_WORKER_BUDGET') ?: 840));
 $pollWorkerIp = getenv('RASEPON_POLL_WORKER_IP');
 $pollWorkerIp = ($pollWorkerIp === false || $pollWorkerIp === '') ? null : $pollWorkerIp;
 $pollWorkers = array();
@@ -142,8 +142,9 @@ function get_oid_cached($name, $type) {
  */
 
 function new_snmp_session($ip, $community) {
-    $timeoutMs = (int) (getenv('RASEPON_SNMP_TIMEOUT_MS') ?: 3000);
-    $session = new SNMP(SNMP::VERSION_2C, $ip, $community, $timeoutMs * 1000, 2);
+    $timeoutMs = (int) (getenv('RASEPON_SNMP_TIMEOUT_MS') ?: 1500);
+    $retries = max(0, (int) (getenv('RASEPON_SNMP_RETRIES') ?: 1));
+    $session = new SNMP(SNMP::VERSION_2C, $ip, $community, $timeoutMs * 1000, $retries);
     $session->valueretrieval = SNMP_VALUE_PLAIN;
     $session->oid_output_format = SNMP_OID_OUTPUT_NUMERIC;
     $session->quick_print = true;
@@ -229,6 +230,7 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
         return !array_key_exists($ip . '|' . ltrim($oid, '.'), $snmp_prefetch_values);
     }));
     $chunkSize = max(1, (int) (getenv('RASEPON_SNMP_PREFETCH_CHUNK') ?: 5));
+    $batchDelayMs = max(0, (int) (getenv('RASEPON_SNMP_PREFETCH_DELAY_MS') ?: 50));
     foreach (array_chunk($uniqueOids, $chunkSize) as $chunk) {
         if (!empty($onu_poll_paused_hosts[$ip])) {
             foreach ($chunk as $oid) {
@@ -256,6 +258,9 @@ function snmp_prefetch_multi_safe($ip, $community, array $oids, array $bases = a
                 }
             }
             break;
+        }
+        if ($batchDelayMs > 0) {
+            usleep($batchDelayMs * 1000);
         }
     }
 }
