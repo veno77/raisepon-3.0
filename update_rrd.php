@@ -194,7 +194,7 @@ function snmp_get_safe($ip, $community, $oid, $countTimeout = true) {
     return $value;
 }
 
-function snmp_get_rf_safe($ip, $community, $oid) {
+function snmp_get_rf_safe($ip, $community, $oid, &$error = null) {
     $timeoutMs = max(100, (int) (getenv('RASEPON_RF_SNMP_TIMEOUT_MS') ?: 500));
     $retries = max(0, (int) (getenv('RASEPON_RF_SNMP_RETRIES') ?: 0));
     $session = new_snmp_session($ip, $community, $timeoutMs, $retries);
@@ -386,21 +386,6 @@ function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
     	}
     }
     return false;
-}
-
-function onu_rf_capability($ip, $community, $capabilityOid, $rfCapabilityIndex) {
-	global $gpon_rf_failed_indexes;
-
-	$oid = $capabilityOid . '.' . $rfCapabilityIndex;
-	$key = $ip . '|' . $oid;
-	if (isset($gpon_rf_failed_indexes[$key])) {
-		return false;
-	}
-	$value = snmp_get_rf_safe($ip, $community, $oid);
-	if ($value === false) {
-		$gpon_rf_failed_indexes[$key] = true;
-	}
-	return is_numeric($value) && (int) $value > 0;
 }
 
 function gpon_rf_source($ip, $community, $rfIndex) {
@@ -1083,19 +1068,7 @@ foreach ($pendingOnuRows as $row) {
 				$rfPowerRaw = '0';
 				$rfPowerReadAttempted = false;
 				if ($rf == "Yes") {
-					$rfCapabilityIndex = $row['PON_TYPE'] === 'XGSPON'
-						? $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']) . '.' . $row['PON_ONU_ID']
-						: (string) (
-							$row['SLOT_ID'] * 10000000 +
-							$row['PORT_ID'] * 100000 +
-							$row['PON_ONU_ID']
-						);
-					$rfAvailable = $row['PON_TYPE'] === 'EPON' || onu_rf_capability(
-						$row['IP_ADDRESS'],
-						$row['RO'],
-						get_oid_cached('onu_rf_capability_oid', $row['PON_TYPE']),
-						$rfCapabilityIndex
-					);
+					$rfAvailable = true;
 					if ($row['PON_TYPE'] == "GPON") {
 						if ($rfAvailable) {
 							$rfAvailable = gpon_rf_source(
