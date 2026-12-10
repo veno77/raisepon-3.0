@@ -395,7 +395,11 @@ function gpon_rf_source($ip, $community, $rfIndex) {
 		if ($preferred === false) {
 			return false;
 		}
-		$candidateIndexes = array($preferred);
+		$candidate = $candidates[$preferred];
+		return array(
+			'index' => (string) $rfIndex,
+			'power_oid' => $candidate['power_oid'],
+		);
 	}
 	foreach ($candidateIndexes as $candidateIndex) {
 		$candidate = $candidates[$candidateIndex];
