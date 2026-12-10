@@ -109,6 +109,7 @@ $snmp_timeout_pause_threshold = 3;
 $onu_retry_delay_seconds = (int) (getenv('RASEPON_ONU_RETRY_DELAY') !== false ? getenv('RASEPON_ONU_RETRY_DELAY') : 30);
 $onu_retry_budget_seconds = (int) (getenv('RASEPON_ONU_RETRY_BUDGET') !== false ? getenv('RASEPON_ONU_RETRY_BUDGET') : 600);
 $onu_retry_row_limit = max(0, (int) (getenv('RASEPON_ONU_RETRY_ROW_LIMIT') !== false ? getenv('RASEPON_ONU_RETRY_ROW_LIMIT') : 25));
+$onu_poll_delay_ms = max(0, (int) (getenv('RASEPON_ONU_POLL_DELAY_MS') ?: 100));
 
 $snmpget = "/usr/local/bin/snmpget";
 if(!is_file($snmpget)) {
@@ -1266,6 +1267,9 @@ foreach ($pendingOnuRows as $row) {
 	// Breaker tripped while polling this ONU: some of its reads were skipped.
 	if (!empty($onu_poll_paused_hosts[$row['IP_ADDRESS']])) {
 		$deferredOnuRows[] = $row;
+	}
+	if ($onu_poll_delay_ms > 0) {
+		usleep($onu_poll_delay_ms * 1000);
 	}
 }
 if ($onuPass === 1 && $deferredOnuRows && empty($onu_poll_paused_hosts)) {
