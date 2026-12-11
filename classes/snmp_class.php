@@ -115,7 +115,7 @@ class snmp_oid {
 	);
 	
 	private $xgspon_oid = array(
-		"onu_device_type_oid" => "1.3.6.1.4.1.8886.18.3.6.1.1.1.10",
+		"onu_device_type_oid" => "1.3.6.1.4.1.8886.2.3233.3.12.1.2.1.11",
 		"onu_hw_revision_oid" => "1.3.6.1.4.1.8886.18.3.6.1.1.1.3",
 		"onu_match_state_oid" => "1.3.6.1.4.1.8886.18.3.6.1.1.1.34",
 		"onu_sysuptime_oid" => "1.3.6.1.4.1.8886.18.3.6.1.1.1.18",

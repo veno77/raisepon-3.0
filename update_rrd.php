@@ -622,6 +622,7 @@ try {
 
 $onuStatusCacheStmt = $db->prepare('INSERT INTO ONU_STATUS_CACHE (CUSTOMERS_ID, STATUS, OFFLINE_REASON, POLLED_AT) VALUES (:id, :status, :reason, NOW()) ON DUPLICATE KEY UPDATE STATUS = VALUES(STATUS), OFFLINE_REASON = VALUES(OFFLINE_REASON), POLLED_AT = VALUES(POLLED_AT)');
 $onuDistanceCacheStmt = $db->prepare('INSERT INTO ONU_DIST (CUSTOMERS_ID, DIST) VALUES (:id, :distance) ON DUPLICATE KEY UPDATE DIST = VALUES(DIST)');
+$onuDeviceTypeStmt = $db->prepare('UPDATE CUSTOMERS SET DEVICE_TYPE = :device_type WHERE ID = :id AND (DEVICE_TYPE IS NULL OR DEVICE_TYPE <> :current_device_type)');
 
 // Hosts paused by the timeout breaker get a second chance after a cool-down,
 // so their ONUs are not left stale for the whole polling interval.
@@ -774,6 +775,13 @@ foreach ($pendingOnuRows as $prefetchRow) {
 	$oids[] = $prefetchRow['PON_TYPE'] === 'EPON'
 		? get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $bigIndex
 		: get_oid_cached('onu_register_distance_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex;
+	$deviceTypeIndex = $prefetchRow['PON_TYPE'] === 'XGSPON'
+		? $snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']) .
+			'.' . $prefetchRow['PON_ONU_ID']
+		: $prefetchRow['SLOT_ID'] * 10000000 +
+			$prefetchRow['PORT_ID'] * 100000 + $prefetchRow['PON_ONU_ID'];
+	$oids[] = get_oid_cached('onu_device_type_oid', $prefetchRow['PON_TYPE']) .
+		'.' . $deviceTypeIndex;
 	$prefetchOidsByHost[$prefetchKey] = array_merge(
 		$prefetchOidsByHost[$prefetchKey] ?? array(),
 		$oids
@@ -1014,12 +1022,30 @@ foreach ($pendingOnuRows as $row) {
 					$powerOids[] = get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $big_onu_id;
 				}
 				$metricOids = array_merge($pollTrafficOids, $powerOids);
+				$deviceTypeIndex = $row['PON_TYPE'] === 'XGSPON'
+					? $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']) . '.' . $row['PON_ONU_ID']
+					: $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
+				$deviceTypeOid = get_oid_cached('onu_device_type_oid', $row['PON_TYPE']) .
+					'.' . $deviceTypeIndex;
+				$metricOids[] = $deviceTypeOid;
 				$metricValues = snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], $metricOids);
 				$trafficValueCount = count($pollTrafficOids);
 				$trafficValues = $trafficValueCount === 2
 					? array_slice($metricValues, 0, 2)
 					: array('U', 'U');
 				$powerValues = array_slice($metricValues, $trafficValueCount);
+				$deviceTypeValue = array_pop($powerValues);
+				if (is_scalar($deviceTypeValue) && $deviceTypeValue !== false && $deviceTypeValue !== null) {
+					$deviceType = preg_replace('/[\x00-\x1F\x7F]/', '', (string) $deviceTypeValue);
+					$deviceType = trim(preg_replace('/^(?:STRING|OCTET STRING):\s*/i', '', $deviceType), " \t\n\r\0\x0B\"");
+					if ($deviceType !== '' && strlen($deviceType) <= 100) {
+						$onuDeviceTypeStmt->execute(array(
+							':id' => $id,
+							':device_type' => $deviceType,
+							':current_device_type' => $deviceType,
+						));
+					}
+				}
 				$totalInputTraffic = is_scalar($trafficValues[0] ?? null)
 					&& preg_match('/^\d+$/D', (string) $trafficValues[0])
 					? (string) $trafficValues[0]

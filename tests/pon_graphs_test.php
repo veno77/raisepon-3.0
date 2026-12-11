@@ -20,6 +20,7 @@ if (isset($argv[1])) {
     $rrdGraphCalls = array();
     $snmpRequests = array();
     $metricUpdates = array();
+    $deviceTypeUpdates = array();
 
     define('SNMP_VALUE_PLAIN', 0);
     define('SNMP_VALUE_LIBRARY', 1);
@@ -146,6 +147,13 @@ if (isset($argv[1])) {
                 if (isset($oids[2])) {
                     $result['.' . $oids[2]] = $scenario === 'poll-onu-rf-missing' ? '2500' : '55';
                 }
+                foreach (array_slice($oids, 3) as $oid) {
+                    if (strpos($oid, '8886.18.3.6.1.1.1.10.') !== false ||
+                        strpos($oid, '8886.2.3233.3.12.1.2.1.11.') !== false ||
+                        strpos($oid, '8886.18.2.6.1.1.1.12.') !== false) {
+                        $result['.' . $oid] = 'RAISECOM ONU';
+                    }
+                }
                 return $result;
             }
             if ($isOnu && (strpos($oids[0], '1.3.6.1.4.1.8886.18.3.6.10.1.1.2.') === 0 ||
@@ -170,7 +178,11 @@ if (isset($argv[1])) {
                 $result = array('.' . $oids[0] => $value, '.' . $oids[1] =>
                     $isIfMib ? '17637031' : ($value === '0' ? '0' : '456'));
                 foreach (array_slice($oids, 2) as $oid) {
-                    if (strpos($oid, '.1.3.1.1.16.') !== false ||
+                    if (strpos($oid, '8886.18.3.6.1.1.1.10.') !== false ||
+                        strpos($oid, '8886.2.3233.3.12.1.2.1.11.') !== false ||
+                        strpos($oid, '8886.18.2.6.1.1.1.12.') !== false) {
+                        $result['.' . $oid] = 'RAISECOM ONU';
+                    } elseif (strpos($oid, '.1.3.1.1.16.') !== false ||
                         strpos($oid, '.10.7.2.1.1.') !== false) {
                         $result['.' . $oid] = '55';
                     } elseif (strpos($oid, '8886.18.3.6.3.1.1.16.') !== false ||
@@ -313,9 +325,12 @@ if (isset($argv[1])) {
         private $result;
         public function __construct($sql) { $this->sql = $sql; }
         public function execute($values = array()) {
-            global $metricUpdates;
+            global $metricUpdates, $deviceTypeUpdates;
             if (strpos($this->sql, 'UPDATE OLT_STATUS_CACHE SET TEMPERATURE') !== false) {
                 $metricUpdates[] = $values;
+            }
+            if (strpos($this->sql, 'UPDATE CUSTOMERS SET DEVICE_TYPE') !== false) {
+                $deviceTypeUpdates[] = $values;
             }
             if (strpos($this->sql, 'SELECT PON.SLOT_ID, PON.PORT_ID') !== false) {
                 $this->result = new GraphResult(array(
@@ -413,6 +428,14 @@ if (isset($argv[1])) {
             throw new RuntimeException('Invalid or missing unicast counter handling');
         }
         if ($isOnu) {
+            if ($scenario === 'poll-onu-high' &&
+                ($deviceTypeUpdates !== array(array(
+                    ':id' => 10,
+                    ':device_type' => 'RAISECOM ONU',
+                    ':current_device_type' => 'RAISECOM ONU',
+                )))) {
+                throw new RuntimeException('ONU device type was not persisted');
+            }
             $trafficUpdates = $rrdUpdates['TESTONU_traffic.rrd'] ?? array();
             $multiOnuScenario = in_array($scenario, array(
                 'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk'

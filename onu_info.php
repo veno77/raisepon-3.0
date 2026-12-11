@@ -184,6 +184,9 @@ where CUSTOMERS.ID = '$customer_id'");
 		if ($pon_type == "XGSPON") {
 			$index2 = $snmp_obj->RmtOnuIntId($slot_id, $port_id, $pon_onu_id, "1");
 			$index_rf = $snmp_obj->RmtOnuXCatvId($slot_id, $port_id, $pon_onu_id);
+			$device_type_index = $snmp_obj->type3ponid($slot_id, $port_id) . "." . $pon_onu_id;
+		} else {
+			$device_type_index = $index;
 		}
 		$index_type2id = type2id($slot_id, $port_id, $pon_onu_id);
 		if ($pon_type == "EPON")
@@ -195,7 +198,7 @@ where CUSTOMERS.ID = '$customer_id'");
 		//	$version_oid = $snmp_obj->get_pon_oid("onu_version_oid", $row['PON_TYPE']) . "." . $index;
 		//	$firmware_oid = "1.3.6.1.4.1.8886.18.2.6.1.1.1.7." . $index;
 		$onu_last_online_oid = $snmp_obj->get_pon_oid("onu_last_online_oid", $pon_type) . "." . $index_type2id;
-		$device_type_oid = $snmp_obj->get_pon_oid("onu_device_type_oid", $pon_type) . "." . $index;
+		$device_type_oid = $snmp_obj->get_pon_oid("onu_device_type_oid", $pon_type) . "." . $device_type_index;
 		$hw_revision_oid = $snmp_obj->get_pon_oid("onu_hw_revision_oid", $pon_type) . "." . $index;
 		$match_state_oid = $snmp_obj->get_pon_oid("onu_match_state_oid", $pon_type) . "." . $index;
 		$onu_sysuptime_oid = $snmp_obj->get_pon_oid("onu_sysuptime_oid", $pon_type) . "." . $index;
