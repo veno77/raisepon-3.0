@@ -1479,6 +1479,71 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				echo update_rrd_log_message("ERROR occurred: $err") . "\n";
 			}
 		}
+
+		$ethernetIndexOid = get_oid_cached('dot3StatsIndex', 'OLT');
+		$ethernetIndexes = snmp_walk_safe(
+			$row['IP_ADDRESS'],
+			$row['RO'],
+			$ethernetIndexOid,
+			false,
+			false,
+			'olt-ethernet-index'
+		);
+		if (is_array($ethernetIndexes)) {
+			$interfaceIndexes = array_values(array_unique(array_filter(array_map(
+				function ($index) {
+					return is_numeric($index) ? (string) (int) $index : null;
+				},
+				$ethernetIndexes
+			))));
+			foreach ($interfaceIndexes as $interfaceIndex) {
+				$trafficRrd = __DIR__ . "/rrd/" . $ip_address . "_" . $interfaceIndex . "_traffic.rrd";
+				if (!is_file($trafficRrd)) {
+					$trafficOptions = array(
+						'--step', '300', '--start', '0',
+						'DS:input:DERIVE:1800:0:U',
+						'DS:output:DERIVE:1800:0:U',
+						'RRA:AVERAGE:0.5:1:600',
+						'RRA:AVERAGE:0.5:6:700',
+						'RRA:AVERAGE:0.5:24:775',
+						'RRA:AVERAGE:0.5:288:797',
+						'RRA:MAX:0.5:1:600',
+						'RRA:MAX:0.5:6:700',
+						'RRA:MAX:0.5:24:775',
+						'RRA:MAX:0.5:288:797',
+					);
+					if (!rrd_create($trafficRrd, $trafficOptions)) {
+						update_rrd_log('OLT traffic RRD creation failed: ' . rrd_error());
+						continue;
+					}
+				}
+				$counterOids = array(
+					get_oid_cached('ifHCInOctets', 'OLT') . '.' . $interfaceIndex,
+					get_oid_cached('ifHCOutOctets', 'OLT') . '.' . $interfaceIndex,
+				);
+				$counterValues = snmp_get_multi_safe(
+					$row['IP_ADDRESS'],
+					$row['RO'],
+					$counterOids,
+					false
+				);
+				$in = $counterValues[0] ?? null;
+				$out = $counterValues[1] ?? null;
+				if (!is_scalar($in) || !is_scalar($out) ||
+					!preg_match('/^\d+$/D', (string) $in) ||
+					!preg_match('/^\d+$/D', (string) $out)) {
+					update_rrd_log(
+						"Invalid OLT Ethernet counters for $ip_address index=$interfaceIndex"
+					);
+					continue;
+				}
+				if (rrd_update($trafficRrd, array("N:$in:$out"))) {
+					$updatedTrafficRrds[$trafficRrd] = true;
+				} else {
+					update_rrd_log("RRD update error for $trafficRrd: " . rrd_error());
+				}
+			}
+		}
 	}
 }
 // UPDATE PON PORTS GRAPHS

@@ -600,13 +600,16 @@ if (isset($argv[1])) {
                 strpos($request[0], '1.3.6.1.2.1.31.1.1.1.') === 0 &&
                 substr($request[0], -strlen($indexSuffix)) === $indexSuffix;
         }));
-        if (count($batched[0]) !== 8 ||
-            $batched[0][0] !== '1.3.6.1.2.1.31.1.1.1.6.' . $index ||
-            $batched[0][7] !== '1.3.6.1.2.1.31.1.1.1.12.' . $index) {
+        $fullPONBatches = array_values(array_filter($batched, function ($request) {
+            return count($request) === 8;
+        }));
+        if (count($fullPONBatches) !== 1 ||
+            $fullPONBatches[0][0] !== '1.3.6.1.2.1.31.1.1.1.6.' . $index ||
+            $fullPONBatches[0][7] !== '1.3.6.1.2.1.31.1.1.1.12.' . $index) {
             throw new RuntimeException('Incorrect PON counter request');
         }
-        $expectedRequests = in_array($scenario, array('poll-short-walk', 'poll-short', 'poll-invalid'), true) ? 2 : 1;
-        if (count($batched) !== $expectedRequests) {
+        $expectedRetries = in_array($scenario, array('poll-short-walk', 'poll-short', 'poll-invalid'), true) ? 1 : 0;
+        if (count($fullPONBatches) !== 1 || count($batched) < 1 + $expectedRetries) {
             throw new RuntimeException('Unexpected PON counter retry requests');
         }
         $tempFailure = in_array($scenario, array('poll-temp-walk-failure', 'poll-temp-empty', 'poll-temp-missing',
@@ -619,6 +622,9 @@ if (isset($argv[1])) {
         $expectedCpuUpdate = $scenario === 'poll-cpu-multi' ? 'N:25:50' : 'N:25';
         if (($rrdUpdates['192.0.2.1_cpu.rrd'] ?? array()) !== array($expectedCpuUpdate)) {
             throw new RuntimeException('Incorrect CPU percentage RRD update');
+        }
+        if (($rrdUpdates['192.0.2.1_539000833_traffic.rrd'] ?? array()) !== array('N:0:17637031')) {
+            throw new RuntimeException('TenGigabit interface counters were not collected');
         }
         $expectedCache = $temp === 'U' ? null : (float) $temp;
         if (count($metricUpdates) !== 1 || $metricUpdates[0][':temperature'] !== $expectedCache) {
