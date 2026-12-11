@@ -8,17 +8,21 @@ $(function() {
 				}
 				$("#select-pon").load("get.php?choice=" + encodeURIComponent(oltId), function() {
 					var state = window.rpPendingLoadRestore;
-					if (!state || state.olt_id !== oltId) {
+					var ponId;
+					if (state && state.olt_id === oltId) {
+						ponId = state.pon_id;
+						$("#select-pon").val(ponId);
+						$("#online").prop('checked', state.online);
+						$("#offline").prop('checked', state.offline);
+						$("#pending").prop('checked', state.pending);
+						window.rpPendingLoadRestore = null;
+						loadDeviceTypes(oltId, ponId, state.device_type || '', function () {
+							LoadIndex();
+						});
 						return;
 					}
-					$("#select-pon").val(state.pon_id);
-					$("#online").prop('checked', state.online);
-					$("#offline").prop('checked', state.offline);
-					$("#pending").prop('checked', state.pending);
-					window.rpPendingLoadRestore = null;
-					loadDeviceTypes(oltId, state.pon_id, state.device_type || '', function () {
-						LoadIndex();
-					});
+					ponId = $("#select-pon").val();
+					loadDeviceTypes(oltId, ponId, '');
 				});
         });
 		$(document).on('change', '#select-pon', function () {

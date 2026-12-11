@@ -43,7 +43,7 @@ if($jwt){
 						"id" => $ID,
 						"name" => $NAME,
 						"address" => $ADDRESS,
-						"phone_number" => $PHONE_NUMBER,
+						"phone_number" => $EGN,
 						"sn" => $SN,
 						"service" => $SERVICE,
 						"auto" => $AUTO,

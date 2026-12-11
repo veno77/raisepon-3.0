@@ -240,7 +240,7 @@ class index {
 				$params[':name'] = '%' . $this->name . '%';
 			}
 			if ($this->phone_number !== null && $this->phone_number !== '') {
-				$where[] = 'CUSTOMERS.PHONE_NUMBER LIKE :phone_number';
+				$where[] = 'CUSTOMERS.EGN LIKE :phone_number';
 				$params[':phone_number'] = '%' . $this->phone_number . '%';
 			}
 			if ($this->sn !== null && $this->sn !== '') {
@@ -272,7 +272,7 @@ class index {
 
 		try {
 			$result = $this->execute(
-				' SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, CUSTOMERS.PHONE_NUMBER,
+				' SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, CUSTOMERS.EGN AS PHONE_NUMBER,
 						SN, SERVICES.NAME AS SERVICE_NAME, OLT.ID AS OLT_ID,
 						OLT.NAME AS OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS,
 						OLT.RO AS RO, OLT_MODEL.TYPE AS TYPE, PON.ID AS PON_ID, PON.OLT AS PON_OLT_ID,

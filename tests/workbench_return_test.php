@@ -29,9 +29,9 @@ if (isset($argv[1])) {
                 $rows = array(array('ID' => '1', 'NAME' => 'OLT A'));
             } elseif (strpos($this->sql, 'SELECT DISTINCT CUSTOMERS.DEVICE_TYPE') !== false) {
                 $rows = array(array('DEVICE_TYPE' => 'RC9510-W'));
-            } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, PHONE_NUMBER') !== false) {
+            } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN') !== false) {
                 $rows = array(array(
-                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'PHONE_NUMBER' => null,
+                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
                     'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL',
                     'IP_ADDRESS' => null, 'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES',
                     'STATE_RF' => null, 'PORTS' => null,
@@ -60,7 +60,7 @@ if (isset($argv[1])) {
                 return new ReturnResult(array(array('ID' => '2', 'NAME' => 'PON B', 'SLOT_ID' => 1, 'PORT_ID' => 2)));
             }
             if (strpos($sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS') !== false) {
-                return new ReturnResult(array(array('ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'PHONE_NUMBER' => null,
+                return new ReturnResult(array(array('ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
                     'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL', 'IP_ADDRESS' => null,
                     'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES', 'STATE_RF' => null, 'PORTS' => null)));
             }

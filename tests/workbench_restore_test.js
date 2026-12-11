@@ -60,6 +60,47 @@ test('normal workbench still restores the last load', () => {
     assert.equal(ui.wasTriggered(), true);
 });
 
+test('first automatically selected PON loads device types', () => {
+    const callbacks = [];
+    const handlers = {};
+    let requestedUrl = '';
+    const $ = selector => {
+        if (typeof selector === 'function') {
+            callbacks.push(selector);
+            return;
+        }
+        const api = {
+            length: 1,
+            val(value) {
+                if (selector === '#select-pon' && value === undefined) return '2';
+                return this;
+            },
+            html() { return this; },
+            change(handler) { handlers[selector] = handler; return this; },
+            on() { return this; },
+            ready() { return this; },
+            load(url, callback) {
+                requestedUrl = url;
+                if (selector === '#select-pon') {
+                    callback('', 'success');
+                    return this;
+                }
+                if (callback) callback('', 'success');
+                return this;
+            },
+            attr() { return undefined; },
+            trigger() { return this; }
+        };
+        return api;
+    };
+    $.ajax = () => ({done() { return this; }});
+    const sessionStorage = {getItem() { return null; }};
+    vm.runInNewContext(script, {window: {}, document: {}, sessionStorage, jQuery: $, $});
+    callbacks[0]();
+    handlers['#select-olt'].call({value: '1'});
+    assert.equal(requestedUrl.includes('pon_id=2'), true);
+});
+
 test('edit modal receives the applied search filters', () => {
     const ui = setup(false);
     ui.context.getCustomerSearch('7', 'SEARCH', 'A & B', 'Main', '', 'SERIAL');

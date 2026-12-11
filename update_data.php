@@ -271,7 +271,7 @@ if (!empty($difference)){
 				if (!empty($service)) {
 					try {
 						$conn = db_connect::getInstance();
-						$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, PHONE_NUMBER, OLT, PON_PORT, PON_ONU_ID, SN, SERVICE) VALUES ('$snmp_data[3]', '', NULL, '$olt_id_key', '$pon_port_id', '$pon_port_info[2]', '$sn_key', '$service')");
+						$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, EGN, OLT, PON_PORT, PON_ONU_ID, SN, SERVICE) VALUES ('$snmp_data[3]', '', NULL, '$olt_id_key', '$pon_port_id', '$pon_port_info[2]', '$sn_key', '$service')");
 					} catch (PDOException $e) {
 						$error = "Connection Failed:" . $e->getMessage() . "\n";
 						echo $error;
@@ -279,7 +279,7 @@ if (!empty($difference)){
 				}else{
 					try {
 						$conn = db_connect::getInstance();
-						$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, PHONE_NUMBER, OLT, PON_PORT, PON_ONU_ID, SN) VALUES ('$snmp_data[3]', '', NULL, '$olt_id_key', '$pon_port_id', '$pon_port_info[2]', '$sn_key')");
+						$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, EGN, OLT, PON_PORT, PON_ONU_ID, SN) VALUES ('$snmp_data[3]', '', NULL, '$olt_id_key', '$pon_port_id', '$pon_port_info[2]', '$sn_key')");
 					} catch (PDOException $e) {
 						$error = "Connection Failed:" . $e->getMessage() . "\n";
 						echo $error;

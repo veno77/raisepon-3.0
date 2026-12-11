@@ -354,7 +354,7 @@ class customers {
 		
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, PHONE_NUMBER, OLT, PON_PORT, PON_ONU_ID, SERVICE, SN, IP_ADDRESS, AUTO, STATE, STATE_RF) VALUES ('$this->name', '$this->address', $phone_number, $olt, $pon_port, $pon_onu_id, $service, '$this->sn', $onu_ip_address, '$this->auto', '$this->state', $state_rf)");
+			$result = $conn->db->query("INSERT INTO CUSTOMERS (NAME, ADDRESS, EGN, OLT, PON_PORT, PON_ONU_ID, SERVICE, SN, IP_ADDRESS, AUTO, STATE, STATE_RF) VALUES ('$this->name', '$this->address', $phone_number, $olt, $pon_port, $pon_onu_id, $service, '$this->sn', $onu_ip_address, '$this->auto', '$this->state', $state_rf)");
 		} catch (PDOException $e) {
 			$error = "Connection 4 Failed: " . $e->getMessage() . "\n";
 			return $error;
@@ -595,7 +595,7 @@ class customers {
 		}
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("UPDATE CUSTOMERS SET NAME = '$this->name', ADDRESS = '$this->address', PHONE_NUMBER = $phone_number, OLT = $olt, PON_PORT = $pon_port, PON_ONU_ID = $pon_onu_id, SN = '$this->sn', IP_ADDRESS = $onu_ip_address, SERVICE = $service, AUTO = '$this->auto', STATE = '$this->state', STATE_RF = $state_rf  where ID = '$this->customers_id'");
+			$result = $conn->db->query("UPDATE CUSTOMERS SET NAME = '$this->name', ADDRESS = '$this->address', EGN = $phone_number, OLT = $olt, PON_PORT = $pon_port, PON_ONU_ID = $pon_onu_id, SN = '$this->sn', IP_ADDRESS = $onu_ip_address, SERVICE = $service, AUTO = '$this->auto', STATE = '$this->state', STATE_RF = $state_rf  where ID = '$this->customers_id'");
 		} catch (PDOException $e) {
 			if ($reprovisionService && $this->db->inTransaction()) {
 				$this->db->rollBack();
@@ -712,7 +712,7 @@ class customers {
 	function delete_customer() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT ID, NAME, ADDRESS, PHONE_NUMBER, SN, OLT from CUSTOMERS where ID='$this->customers_id'");
+			$result = $conn->db->query("SELECT ID, NAME, ADDRESS, EGN, SN, OLT from CUSTOMERS where ID='$this->customers_id'");
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -721,7 +721,7 @@ class customers {
 			$id = $row["ID"];
 			$name = $row["NAME"];
 			$address = $row["ADDRESS"];
-			$phone_number = $row["PHONE_NUMBER"];
+			$phone_number = $row["EGN"];
 			$sn = $row["SN"];
 		}
 		//DELETE CUSTOMER FROM DATABASE
@@ -792,7 +792,7 @@ class customers {
 		}
 		
 		try {
-			$result = $this->execute("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, PHONE_NUMBER, PON_ONU_ID, OLT, PON_PORT, SN, IP_ADDRESS, SERVICE, AUTO, STATE, STATE_RF, SERVICE_PROFILE.PORTS from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID where " . $where[0], array(':value' => $where[1]));
+			$result = $this->execute("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN, PON_ONU_ID, OLT, PON_PORT, SN, IP_ADDRESS, SERVICE, AUTO, STATE, STATE_RF, SERVICE_PROFILE.PORTS from CUSTOMERS LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN SERVICE_PROFILE on SERVICES.SERVICE_PROFILE_ID=SERVICE_PROFILE.ID where " . $where[0], array(':value' => $where[1]));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -801,7 +801,7 @@ class customers {
 			$this->customers_id = $row["ID"];
 			$this->name = $row["NAME"];
 			$this->address = $row["ADDRESS"];
-			$this->phone_number = $row["PHONE_NUMBER"];
+			$this->phone_number = $row["EGN"];
 			$this->old_pon_onu_id = $row["PON_ONU_ID"];
 			$this->old_olt = $row["OLT"];
 			$this->old_pon_port = $row["PON_PORT"];
@@ -820,7 +820,7 @@ class customers {
 	function get_data() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, PHONE_NUMBER, SN, SERVICE, AUTO, STATE, STATE_RF from CUSTOMERS");
+			$result = $conn->db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN, SN, SERVICE, AUTO, STATE, STATE_RF from CUSTOMERS");
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
