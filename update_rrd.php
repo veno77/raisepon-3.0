@@ -1421,18 +1421,26 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 			$cpus = [];
 		}
 
-		$olt_cpu = "";
+		$cpuRrdValues = array();
 		$cpuLoadValues = array();
 		foreach ($cpus as $cpu_oid => $cpu) {
-			$slot = str_replace($olt_cpu_oid, '', substr($cpu_oid, 0, -1));
-			$slot = str_replace('.','',$slot);
+			$cpuOid = ltrim((string) $cpu_oid, '.');
+			$suffix = strpos($cpuOid, ltrim($olt_cpu_oid, '.') . '.') === 0
+				? substr($cpuOid, strlen(ltrim($olt_cpu_oid, '.')) + 1)
+				: (string) $cpuOid;
+			$indexParts = explode('.', $suffix);
+			array_pop($indexParts);
+			$slot = preg_replace('/[^A-Za-z0-9_]/', '', implode('', $indexParts));
+			if ($slot === '') {
+				$slot = '0';
+			}
 			array_push($opts, "DS:cpu$slot:GAUGE:1800:0:100");
-			$olt_cpu = $cpu/100;
 			$cpuLoad = (float) $cpu;
-			if ($olt_type == "XGSPON") {
+			if (abs($cpuLoad) > 100) {
 				$cpuLoad = $cpuLoad / 100;
 			}
 			$cpuLoadValues[] = $cpuLoad;
+			$cpuRrdValues[] = round($cpuLoad, 2);
 		}
 		$cpuCache = count($cpuLoadValues) > 0 ? array_sum($cpuLoadValues) / count($cpuLoadValues) : null;
 		$uptimeType = $olt_type == "XGSPON" ? "XGSPON_OLT" : "OLT";
@@ -1463,11 +1471,13 @@ while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
 				return $err;
 			}
 		}
-		$ret = rrd_update($rrd_name_cpu, array("N:$olt_cpu"));
-		if( $ret == 0 )
-		{
-			$err = rrd_error();
-			echo update_rrd_log_message("ERROR occurred: $err") . "\n";
+		if ($cpuRrdValues) {
+			$ret = rrd_update($rrd_name_cpu, array('N:' . implode(':', $cpuRrdValues)));
+			if( $ret == 0 )
+			{
+				$err = rrd_error();
+				echo update_rrd_log_message("ERROR occurred: $err") . "\n";
+			}
 		}
 	}
 }

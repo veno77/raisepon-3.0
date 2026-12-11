@@ -35,6 +35,12 @@ if (isset($argv[1])) {
     }
     function rrd_info($file) {
         global $scenario;
+        if (basename($file) === '192.0.2.1_cpu.rrd') {
+            return array(
+                'ds[cpu1].type' => 'GAUGE',
+                'ds[cpu2].type' => 'GAUGE',
+            );
+        }
         if ($scenario === 'poll-temp-info-failure') { return false; }
         if ($scenario === 'view-temp-missing-rrd' && strpos($file, '_temp_1115848707.rrd') !== false) { return false; }
         if ($scenario === 'view-temp-legacy-missing' && basename($file) === '192.0.2.1_temp.rrd') { return false; }
@@ -278,6 +284,13 @@ if (isset($argv[1])) {
             if ($oid === '1.3.6.1.2.1.10.7.2.1.1') {
                 if ($scenario === 'view-no-dot3') { return false; }
                 return array('ethernet' => '539000833', 'pon' => $index);
+            }
+            if ($scenario === 'poll-cpu-multi' &&
+                in_array($oid, array(
+                    '1.3.6.1.4.1.8886.18.1.7.1.1.1.4',
+                    '1.3.6.1.4.1.8886.2.11.3.2.1.2',
+                ), true)) {
+                return array($oid . '.1.1' => '2500', $oid . '.2.1' => '5000');
             }
             if ($scenario === 'poll-onu-status-bulk' && $oid === '1.3.6.1.4.1.8886.18.3.1.3.1.1.17') {
                 return array('.' . $oid . '.276889601' => '1', '.' . $oid . '.276889602' => '2',
@@ -603,9 +616,17 @@ if (isset($argv[1])) {
         if (($rrdUpdates['192.0.2.1_temp.rrd'] ?? array()) !== array('N:' . $temp)) {
             throw new RuntimeException('Incorrect temperature RRD update');
         }
+        $expectedCpuUpdate = $scenario === 'poll-cpu-multi' ? 'N:25:50' : 'N:25';
+        if (($rrdUpdates['192.0.2.1_cpu.rrd'] ?? array()) !== array($expectedCpuUpdate)) {
+            throw new RuntimeException('Incorrect CPU percentage RRD update');
+        }
         $expectedCache = $temp === 'U' ? null : (float) $temp;
         if (count($metricUpdates) !== 1 || $metricUpdates[0][':temperature'] !== $expectedCache) {
             throw new RuntimeException('Incorrect cached OLT temperature');
+        }
+        $expectedCpuAverage = $scenario === 'poll-cpu-multi' ? 37.5 : 25.0;
+        if ($metricUpdates[0][':cpu'] !== $expectedCpuAverage) {
+            throw new RuntimeException('Incorrect cached CPU percentage');
         }
         $tempOid = '1.3.6.1.4.1.8886.2.11.15.2.1.3.1115848705';
         if ($portType === 'XGSPON' && !$tempFailure && !in_array($tempOid, $snmpRequests, true)) {
@@ -761,7 +782,7 @@ if (isset($argv[1])) {
     exit;
 }
 
-foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon',
+foreach (array('poll-xgs', 'poll-fallback', 'poll-walk-failure', 'poll-invalid', 'poll-short', 'poll-short-walk', 'poll-epon', 'poll-gpon', 'poll-cpu-multi',
     'poll-onu-low', 'poll-onu-high', 'poll-onu-partial', 'poll-onu-power-fail', 'poll-onu-counters-fail',
     'poll-onu-rf-missing', 'poll-onu-xgs-rf-missing', 'poll-onu-gpon-rf-unsupported', 'poll-onu-gpon-rf-status-missing', 'poll-onu-gpon-unsupported', 'poll-onu-status-fail', 'poll-onu-hgu', 'poll-onu-xgs-hgu', 'poll-onu-epon', 'poll-onu-xgs',
     'poll-onu-timeout-circuit', 'poll-onu-timeout-retry', 'poll-onu-status-bulk', 'poll-onu-worker', 'poll-output-error',

@@ -746,48 +746,50 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 				}
 			}
 			$rrd_name_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.rrd";
-			$opts = array( "--start", "-1d", "--lower-limit=0", "--vertical-label=Utilization %", "--title=OLT CPU");
-			$snmp_obj = new snmp_oid();
-			if($olt_type == "XGSPON"){
-				$olt_cpu_oid = $snmp_obj->get_pon_oid("olt_cpu_oid", "XGSPON_OLT");				
-			}else{
-				$olt_cpu_oid = $snmp_obj->get_pon_oid("olt_cpu_oid", "OLT");
+			$opts = array(
+				"--start", "-1d",
+				"--lower-limit=0",
+				"--upper-limit=100",
+				"--rigid",
+				"--vertical-label=Utilization %",
+				"--title=OLT CPU"
+			);
+			$cpuInfo = @rrd_info($rrd_name_cpu);
+			$cpuDataSources = array();
+			if (is_array($cpuInfo)) {
+				foreach (array_keys($cpuInfo) as $key) {
+					if (preg_match('/^ds\[(cpu[A-Za-z0-9_]+)\]\.type$/', $key, $matches)) {
+						$cpuDataSources[] = $matches[1];
+					}
+				}
 			}
-			snmp_set_oid_output_format(SNMP_OID_OUTPUT_NUMERIC);
-			snmp_set_quick_print(TRUE);
-			snmp_set_enum_print(TRUE);
-			snmp_set_valueretrieval(SNMP_VALUE_LIBRARY);
-			$session = new SNMP(SNMP::VERSION_1, $ip_address, $ro);
-			$cpus = $session->walk($olt_cpu_oid);
-			$olt_cpu = "";
-			foreach ($cpus as $cpu_oid => $cpu) {
-				$slot = str_replace($olt_cpu_oid, '', substr($cpu_oid, 0, -1));
-				$slot = str_replace('.','',$slot);
-				array_push($opts, "DEF:cpu$slot=$rrd_name_cpu:cpu$slot:AVERAGE");
-			}
-			foreach ($cpus as $cpu_oid => $cpu) {
-				$slot = str_replace($olt_cpu_oid, '', substr($cpu_oid, 0, -1));
-				$slot = str_replace('.','',$slot);
-				$color = "#" . substr(md5(mt_rand()), 0, 6);
+			$cpuColors = array('FF0000', '0072B2', '009E73', 'E69F00', 'CC79A7', '56B4E9');
+			foreach ($cpuDataSources as $series => $dataSource) {
+				$variable = 'cpu' . $series;
+				$label = 'CPU ' . substr($dataSource, 3);
+				$color = $cpuColors[$series % count($cpuColors)];
 				array_push($opts,
-					"LINE2:cpu$slot$color:CPU$slot",
-					"GPRINT:cpu$slot:MAX:Max\: %8.0lf%%",
+					"DEF:$variable=$rrd_name_cpu:$dataSource:AVERAGE",
+					"LINE2:$variable#$color:$label",
+					"GPRINT:$variable:MAX:Max\\: %6.1lf%%",
 					"COMMENT:  ",
-					"GPRINT:cpu$slot:MIN:Min\: %8.0lf%%",
+					"GPRINT:$variable:MIN:Min\\: %6.1lf%%",
 					"COMMENT:  ",
-					"GPRINT:cpu$slot:LAST:Last\: %8.0lf%% \\r"				
+					"GPRINT:$variable:LAST:Last\\: %6.1lf%%\\r"
 				);
 			}
 			array_unshift($opts, '--width=500', '--height=140');
 			$rrd_cpu_url = $ip_address . "_cpu.gif";
-			$rrd_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.gif";		
-			$ret = rrd_graph($rrd_cpu, $opts);
-			if( !is_array($ret) )
-			{
-				$err = rrd_error();
-				echo "rrd_graph() ERROR: $err\n";
+			$rrd_cpu = dirname(__FILE__) . "/rrd/" . $ip_address . "_cpu.gif";
+			$cpuReady = count($cpuDataSources) > 0;
+			$ret = $cpuReady ? rrd_graph($rrd_cpu, $opts) : false;
+			if (!is_array($ret)) {
+				$err = $cpuReady ? rrd_error() : 'CPU RRD data unavailable';
+				error_log("CPU graph error for $rrd_name_cpu: $err");
+				print '<p>Unable to generate CPU graph: ' . htmlspecialchars($err, ENT_QUOTES, 'UTF-8') . '</p>';
+			} else {
+				print '<figure class="rp-graph"><figcaption>CPU utilization</figcaption><img src="rrd/' . rawurlencode($rrd_cpu_url) . '" alt="OLT CPU utilization chart" loading="lazy"></figure>';
 			}
-			print '<figure class="rp-graph"><figcaption>CPU utilization</figcaption><img src="rrd/' . rawurlencode($rrd_cpu_url) . '" alt="OLT CPU utilization chart" loading="lazy"></figure>';
 			print '</div>';
 		} else {
 			error_log("Unable to read graph status for OLT $ip_address");
