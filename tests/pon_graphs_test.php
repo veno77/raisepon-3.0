@@ -232,6 +232,18 @@ if (isset($argv[1])) {
         }
         public function walk($oid) {
             global $index, $scenario;
+            if ($oid === '1.3.6.1.4.1.8886.18.3.6.1.1.1.10') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                return array('.' . $oid . '.10100100' => 'RAISECOM ONU');
+            }
+            if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.1.2.1.11') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                return array('.' . $oid . '.2686484481.100' => 'RAISECOM ONU');
+            }
+            if ($oid === '1.3.6.1.4.1.8886.18.2.6.1.1.1.12') {
+                $GLOBALS['snmpRequests'][] = $oid;
+                return array('.' . $oid . '.10100100' => 'RAISECOM ONU');
+            }
             if ($oid === '1.3.6.1.4.1.8886.2.3233.3.12.7.2.1.4') {
                 $GLOBALS['snmpRequests'][] = $oid;
                 if ($scenario === 'poll-onu-xgs-rf-missing') {
@@ -428,7 +440,7 @@ if (isset($argv[1])) {
             throw new RuntimeException('Invalid or missing unicast counter handling');
         }
         if ($isOnu) {
-            if ($scenario === 'poll-onu-high' &&
+            if (in_array($scenario, array('poll-onu-high', 'poll-onu-xgs', 'poll-onu-epon'), true) &&
                 ($deviceTypeUpdates !== array(array(
                     ':id' => 10,
                     ':device_type' => 'RAISECOM ONU',

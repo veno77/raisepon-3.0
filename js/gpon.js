@@ -49,7 +49,12 @@ function loadDeviceTypes(oltId, ponId, selectedValue, complete) {
 		return;
 	}
 	$select.load("get_device_types.php?olt_id=" + encodeURIComponent(oltId) +
-		"&pon_id=" + encodeURIComponent(ponId), function () {
+		"&pon_id=" + encodeURIComponent(ponId) +
+		"&_=" + new Date().getTime(), function (response, status) {
+		if (status !== 'success') {
+			$select.html('<option value="" disabled>Unable to load device types</option>');
+			return;
+		}
 		$select.val(selectedValue || '');
 		if (typeof complete === 'function') {
 			complete();

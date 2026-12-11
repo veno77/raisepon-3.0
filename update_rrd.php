@@ -100,6 +100,7 @@ $ip_address_state = array();
 $snmp_timeout_counts = array();
 $onu_poll_paused_hosts = array();
 $onu_status_walks = array();
+$onu_device_type_walks = array();
 $xgspon_rf_status_walks = array();
 $gpon_rf_source_walks = array();
 $xgspon_ethernet_index_walks = array();
@@ -350,6 +351,29 @@ function onu_status_from_walk($ip, $community, $ponType, $statusOid, $onuIndex) 
     }
 
     return $onu_status_walks[$key][(string) $onuIndex] ?? false;
+}
+
+function onu_device_type_from_walk($ip, $community, $ponType, $deviceTypeOid, $deviceTypeIndex) {
+	global $onu_device_type_walks;
+
+	$key = $ip . '|' . $community . '|' . $ponType . '|' . $deviceTypeOid;
+	if (!array_key_exists($key, $onu_device_type_walks)) {
+		$values = array();
+		$walk = snmp_walk_safe($ip, $community, $deviceTypeOid, false, false, 'onu-device-type');
+		$prefix = ltrim($deviceTypeOid, '.') . '.';
+		if (is_array($walk)) {
+			foreach ($walk as $oid => $value) {
+				$oid = ltrim((string) $oid, '.');
+				if (strpos($oid, $prefix) === 0) {
+					$values[substr($oid, strlen($prefix))] = $value;
+				}
+			}
+		}
+		$onu_device_type_walks[$key] = $values;
+	}
+
+	$value = $onu_device_type_walks[$key][(string) $deviceTypeIndex] ?? false;
+	return is_scalar($value) ? (string) $value : false;
 }
 
 function xgspon_rf_index_available($ip, $community, $statusOid, $rfIndex) {
@@ -775,13 +799,6 @@ foreach ($pendingOnuRows as $prefetchRow) {
 	$oids[] = $prefetchRow['PON_TYPE'] === 'EPON'
 		? get_oid_cached('dot3MpcpRoundTripTime', 'OLT') . '.' . $bigIndex
 		: get_oid_cached('onu_register_distance_oid', $prefetchRow['PON_TYPE']) . '.' . $bigIndex;
-	$deviceTypeIndex = $prefetchRow['PON_TYPE'] === 'XGSPON'
-		? $snmp_obj->type3ponid($prefetchRow['SLOT_ID'], $prefetchRow['PORT_ID']) .
-			'.' . $prefetchRow['PON_ONU_ID']
-		: $prefetchRow['SLOT_ID'] * 10000000 +
-			$prefetchRow['PORT_ID'] * 100000 + $prefetchRow['PON_ONU_ID'];
-	$oids[] = get_oid_cached('onu_device_type_oid', $prefetchRow['PON_TYPE']) .
-		'.' . $deviceTypeIndex;
 	$prefetchOidsByHost[$prefetchKey] = array_merge(
 		$prefetchOidsByHost[$prefetchKey] ?? array(),
 		$oids
@@ -1025,16 +1042,20 @@ foreach ($pendingOnuRows as $row) {
 				$deviceTypeIndex = $row['PON_TYPE'] === 'XGSPON'
 					? $snmp_obj->type3ponid($row['SLOT_ID'], $row['PORT_ID']) . '.' . $row['PON_ONU_ID']
 					: $row['SLOT_ID'] * 10000000 + $row['PORT_ID'] * 100000 + $row['PON_ONU_ID'];
-				$deviceTypeOid = get_oid_cached('onu_device_type_oid', $row['PON_TYPE']) .
-					'.' . $deviceTypeIndex;
-				$metricOids[] = $deviceTypeOid;
+				$deviceTypeOidBase = get_oid_cached('onu_device_type_oid', $row['PON_TYPE']);
+				$deviceTypeValue = onu_device_type_from_walk(
+					$row['IP_ADDRESS'],
+					$row['RO'],
+					$row['PON_TYPE'],
+					$deviceTypeOidBase,
+					$deviceTypeIndex
+				);
 				$metricValues = snmp_get_multi_prefetched($row['IP_ADDRESS'], $row['RO'], $metricOids);
 				$trafficValueCount = count($pollTrafficOids);
 				$trafficValues = $trafficValueCount === 2
 					? array_slice($metricValues, 0, 2)
 					: array('U', 'U');
 				$powerValues = array_slice($metricValues, $trafficValueCount);
-				$deviceTypeValue = array_pop($powerValues);
 				if (is_scalar($deviceTypeValue) && $deviceTypeValue !== false && $deviceTypeValue !== null) {
 					$deviceType = preg_replace('/[\x00-\x1F\x7F]/', '', (string) $deviceTypeValue);
 					$deviceType = trim(preg_replace('/^(?:STRING|OCTET STRING):\s*/i', '', $deviceType), " \t\n\r\0\x0B\"");

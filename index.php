@@ -114,10 +114,14 @@ $searchResults = $index_obj->getSubmit() === 'SEARCH';
                     <?php
                     if ($loadResults && ctype_digit((string) $index_obj->getOlt_id()) &&
                         ctype_digit((string) $index_obj->getPon_id())) {
-                        foreach ($index_obj->get_device_types(
+                        $deviceTypes = $index_obj->get_device_types(
                             $index_obj->getOlt_id(),
                             $index_obj->getPon_id()
-                        ) as $deviceType) {
+                        );
+                        if (!$deviceTypes) {
+                            echo '<option value="" disabled>No device types recorded</option>';
+                        }
+                        foreach ($deviceTypes as $deviceType) {
                             $selected = (string) $deviceType === (string) $index_obj->getDeviceType()
                                 ? ' selected'
                                 : '';
