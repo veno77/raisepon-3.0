@@ -66,6 +66,10 @@ function loadDeviceTypes(oltId, ponId, selectedValue, complete) {
 	});
 }
 
+function showOutputLoading() {
+	$('#output').html('<div class="rp-loading" role="status" aria-label="Loading"><img src="pic/loading.gif" alt="Loading"></div>');
+}
+
 $(function() {
         $("#select-onu").change(function() {
                 $("#service-profile").load("get_service_profile.php?choice=" + $("#select-onu").val() + "&olt=" + $("#select-olt").val());
@@ -116,7 +120,7 @@ $(document).on('click', '.rp-sort-button', function () {
 
 function getPage(customer_id, type) {
 	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "onu_info.php",
 		data: {customer_id: customer_id, type: type},
@@ -179,7 +183,7 @@ $(initializeOnuLiveStatus);
 
 function getOltPage(olt_id, type) {
 	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "olt_info.php",
 		data: {olt_id: olt_id, type: type},
@@ -194,7 +198,7 @@ function getOltPage(olt_id, type) {
 function getPageRF(customer_id, type) {
 	var selected = $('#rf_menu option:selected');
 	$('#output').toggleClass('rp-detail-content-graphs', type === 'graphs');
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "onu_info.php",
 		data: {customer_id: customer_id, type: type, rf_val: selected.val()},
@@ -219,7 +223,7 @@ function delete_selected(olt, pon_port) {
 	});
 }
 function orderby(orderby, olt, pon_port, online, offline, pending) {
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "index.php",
 		data: {olt_id: olt, pon_id: pon_port, device_type: $("#select-device-type").val(), orderby: orderby, SUBMIT: "LOAD", online: online, offline: offline, pending: pending, initial: "YES"},
@@ -232,7 +236,7 @@ function orderby(orderby, olt, pon_port, online, offline, pending) {
 function setUniPortStatus(customer_id, port_num, type) {
 	var boza = port_num
 	var selected = $('#uni_num_' + port_num + ' option:selected');
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "onu_info.php",
 		data: {customer_id: customer_id, port_num: port_num, type: type, uni_val: selected.val()},
@@ -248,7 +252,7 @@ function RunServiceChange(run) {
 	var service_selected = $('#select-service option:selected');
 	var new_service_selected = $('#select-new-service option:selected');
 
-	$('#output').html('<center><img src="pic/loading.gif" /></center>');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "services.php",
 		data: {olt_id: olt_selected.val(), pon_id: pon_selected.val(), service_id: service_selected.val(), service_new_id: new_service_selected.val(), SUBMIT: run},
@@ -492,7 +496,7 @@ if (window.jQuery) {
 }
 
 function graph(id, type) {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "graph.php",
 		data: {id: id, type: type},
@@ -501,7 +505,7 @@ function graph(id, type) {
 	});
 }
 function graph_onu(id, type) {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "graph.php",
 		data: {id: id, type: type},
@@ -510,7 +514,7 @@ function graph_onu(id, type) {
 	});
 }
 function graph_olt(ip_address, index, ifDescr) {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "graph_olt.php",
 		data: {ip_address: ip_address, index: index, ifDescr: ifDescr},
@@ -520,7 +524,7 @@ function graph_olt(ip_address, index, ifDescr) {
 }
 
 function graph_pon(pon_id, type) {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "graph_pon.php",
 		data: {id: pon_id, type: type},
@@ -530,7 +534,7 @@ function graph_pon(pon_id, type) {
 }
 
 function LoadGraphs() {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "graphs.php",
 		data: $( "#graphs" ).serialize(),
@@ -555,7 +559,7 @@ function LoadIndex() {
 			// Storage may be disabled; the current load should still proceed.
 		}
 	}
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "index.php",
 		data: $( "#load" ).serialize(),
@@ -568,7 +572,7 @@ function LoadIndex() {
 }
 
 function SearchIndex() {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "index.php",
 		data: $( "#search" ).serialize(),
@@ -580,7 +584,7 @@ function SearchIndex() {
 	});
 }
 function UnassignedIndex() {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "index.php",
 		data: $( "#unassigned" ).serialize(),
@@ -606,7 +610,7 @@ function ConfirmDelete() {
 	});
 }
 function ShowSamePon(olt_id, pon_id, onu_id) {
-	$('#output').html('<img src="pic/loading.gif" />');
+	showOutputLoading();
 	jQuery.ajax({
 		url: "index.php",
 		data: {olt_id: olt_id, pon_id: pon_id, onu_id: onu_id, online: "YES", offline: "YES", pending: "YES", SUBMIT: "LOAD"},

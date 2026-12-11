@@ -875,6 +875,18 @@ th[aria-sort="descending"] .rp-sort-button::after {
     background: #fff;
 }
 
+.rp-loading {
+    display: flex;
+    width: 100%;
+    min-height: 320px;
+    align-items: center;
+    justify-content: center;
+}
+
+.rp-loading img {
+    display: block;
+}
+
 .rp-detail-content.rp-detail-content-graphs {
     padding: 0;
     border: 0;
