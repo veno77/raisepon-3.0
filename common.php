@@ -81,6 +81,34 @@ function test_input($data) {
 	return $data;
 }
 
+function onu_offline_reason_label($ponType, $reason) {
+	$reason = (string) $reason;
+	$gponReasons = array(
+		'1' => 'Unknown (1)',
+		'3' => 'Host request (3)',
+		'6' => 'Dying gasp received (6)',
+		'7' => 'Emergency stop (7)',
+		'10' => 'Ranging flag (10)',
+		'11' => 'Duplicate ONU ID (11)',
+		'12' => 'Backbone fiber cut (12)',
+		'13' => 'Branch fiber cut (13)',
+	);
+	$reasons = array(
+		'GPON' => $gponReasons,
+		'XGSPON' => $gponReasons,
+		'EPON' => array(
+			'1' => 'Unknown (1)',
+			'2' => 'Dying gasp (2)',
+			'3' => 'Backbone fiber cut (3)',
+			'4' => 'Branch fiber cut (4)',
+			'5' => 'OAM disconnect (5)',
+			'6' => 'Duplicate registration (6)',
+			'7' => 'OLT deregistration (7)',
+		),
+	);
+	return isset($reasons[$ponType][$reason]) ? $reasons[$ponType][$reason] : $reason;
+}
+
 function type2id($slot, $pon_port, $onu_id) {
         $vif = "0001";
         $slot = str_pad(decbin($slot),5, "0", STR_PAD_LEFT);

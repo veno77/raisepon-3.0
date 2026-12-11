@@ -38,7 +38,7 @@ if (isset($argv[1])) {
                 ));
             } elseif (strpos($this->sql, 'FROM CUSTOMERS') !== false) {
                 $rows = array(array(
-                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'SERVICE_NAME' => '',
+                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'PHONE_NUMBER' => '+359888123456', 'SERVICE_NAME' => '',
                     'SN' => 'SERIAL', 'OLT_ID' => '1', 'OLT_NAME' => 'OLT A', 'PON_ID' => '2',
                     'PON_OLT_ID' => '1', 'SLOT_ID' => 1, 'PORT_ID' => 2, 'PON_ONU_ID' => 3,
                     'PON_TYPE' => 'GPON', 'DIST' => null, 'CACHED_STATUS' => '1',
@@ -122,6 +122,7 @@ foreach (array('load', 'search', 'unassigned', 'ajax') as $scenario) {
     $output = array();
     assert_return($status === 0, "$scenario request failed");
     assert_return(strpos($html, 'Test ONU') !== false, "$scenario results missing");
+    assert_return(strpos($html, 'data-label="Phone number"') !== false, "$scenario phone number column missing");
     if ($scenario === 'ajax') {
         assert_return(strpos($html, 'id="load"') === false && strpos($html, 'id="myModal"') === false, 'AJAX response contains full-page controls');
         continue;

@@ -17,15 +17,9 @@ function js($value) {
 }
 
 $cases = array(
-    array('GPON', '3', 'Host request (3)'),
-    array('EPON', '3', 'Backbone fiber cut (3)'),
-    array('XGSPON', '6', 'Dying gasp received (6)'),
-    array('GPON', '12', 'Backbone fiber cut (12)'),
-    array('EPON', '7', 'OLT deregistration (7)'),
-    array('GPON', '99', '99'),
-    array('unknown', '6', '6'),
-    array('GPON', '<unexpected>', '&lt;unexpected&gt;'),
-    array('GPON', null, ''),
+    array('GPON', '3'),
+    array('EPON', '3'),
+    array('XGSPON', '6'),
 );
 $rows = array();
 foreach ($cases as $index => $case) {
@@ -43,13 +37,7 @@ $isPartialRequest = true;
 ob_start();
 require dirname(__DIR__) . '/onu_workbench.php';
 $html = ob_get_clean();
-preg_match_all('/<td data-label="Offline reason" data-sort-key="reason" data-sort-value="([^"]*)">([^<]*)<\/td>/', $html, $matches, PREG_SET_ORDER);
-if (count($matches) !== count($cases)) {
-    throw new RuntimeException('Unexpected number of offline-reason cells.');
-}
-foreach ($cases as $index => $case) {
-    if ($matches[$index][1] !== $case[2] || $matches[$index][2] !== $case[2]) {
-        throw new RuntimeException('Unexpected offline reason for ' . $case[0] . ': ' . (string) $case[1]);
-    }
+if (strpos($html, 'data-label="Offline reason"') !== false || strpos($html, 'data-sort-key="reason"') !== false) {
+    throw new RuntimeException('Offline reason is still shown in the workbench.');
 }
 echo "Workbench offline-reason tests passed.\n";
