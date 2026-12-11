@@ -29,9 +29,9 @@ if (isset($argv[1])) {
                 $rows = array(array('ID' => '1', 'NAME' => 'OLT A'));
             } elseif (strpos($this->sql, 'SELECT DISTINCT CUSTOMERS.DEVICE_TYPE') !== false) {
                 $rows = array(array('DEVICE_TYPE' => 'RC9510-W'));
-            } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN') !== false) {
+            } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, PHONE_NUMBER') !== false) {
                 $rows = array(array(
-                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
+                    'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'PHONE_NUMBER' => null,
                     'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL',
                     'IP_ADDRESS' => null, 'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES',
                     'STATE_RF' => null, 'PORTS' => null,
@@ -60,7 +60,7 @@ if (isset($argv[1])) {
                 return new ReturnResult(array(array('ID' => '2', 'NAME' => 'PON B', 'SLOT_ID' => 1, 'PORT_ID' => 2)));
             }
             if (strpos($sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS') !== false) {
-                return new ReturnResult(array(array('ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
+                return new ReturnResult(array(array('ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'PHONE_NUMBER' => null,
                     'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL', 'IP_ADDRESS' => null,
                     'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES', 'STATE_RF' => null, 'PORTS' => null)));
             }
@@ -91,14 +91,14 @@ if (isset($argv[1])) {
     if (strpos($argv[1], 'modal-') === 0) {
         $_POST = array('customers_id' => '7', 'submit_page' => strtoupper(substr($argv[1], 6)),
             'online' => 'YES', 'offline' => '', 'pending' => 'YES', 'search_name' => 'A & B',
-            'search_address' => 'Main', 'search_egn' => '', 'search_sn' => '');
+            'search_address' => 'Main', 'search_phone_number' => '', 'search_sn' => '');
         require dirname(__DIR__) . '/customers_modal.php';
         exit;
     }
     if (strpos($argv[1], 'forward-') === 0) {
         $_POST = array('submit_page' => strtoupper(substr($argv[1], 8)), 'old_olt' => '1', 'old_pon_port' => '2',
             'online' => 'YES', 'offline' => '', 'pending' => 'YES', 'search_name' => 'A & B',
-            'search_address' => 'Main', 'search_egn' => '', 'search_sn' => '');
+            'search_address' => 'Main', 'search_phone_number' => '', 'search_sn' => '');
         require dirname(__DIR__) . '/customers.php';
         exit;
     }
@@ -107,7 +107,7 @@ if (isset($argv[1])) {
     }
     $_POST = array('SUBMIT' => $argv[1] === 'search' ? 'SEARCH' : ($argv[1] === 'unassigned' ? 'UNASSIGNED' : 'LOAD'),
         'olt_id' => '1', 'pon_id' => '2', 'device_type' => 'RC9510-W', 'online' => 'YES', 'offline' => '', 'pending' => 'YES',
-        'name' => 'A & B', 'address' => 'Main', 'egn' => '', 'sn' => '');
+        'name' => 'A & B', 'address' => 'Main', 'phone_number' => '', 'sn' => '');
     require dirname(__DIR__) . '/index.php';
     exit;
 }

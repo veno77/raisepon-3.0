@@ -40,7 +40,7 @@ $customers_obj = new customers();
 		}
 		echo '<input type="hidden" name="submit_page" value="LOAD">';
 	}elseif (!empty($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){
-		foreach (array('name', 'address', 'egn', 'sn') as $filter) {
+		foreach (array('name', 'address', 'phone_number', 'sn') as $filter) {
 			$key = 'search_' . $filter;
 			$value = isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '';
 			echo '<input type="hidden" name="' . $key . '" value="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
@@ -65,8 +65,8 @@ $customers_obj = new customers();
 	</div>
 	<div class="col-md-4">
 		<div class="form-group">
-			<label for="egn">EGN</label>
-			<input type="text" name="egn" class="form-control" placeholder="EGN" aria-describedby="sizing-addon1" id="egn" <?php if(!empty($customers_obj->getEgn())) print "value=\"" . $customers_obj->getEgn() . "\""; ?> >
+			<label for="phone_number">Phone number</label>
+			<input type="tel" name="phone_number" class="form-control" placeholder="Phone number" id="phone_number" maxlength="32" <?php if(!empty($customers_obj->getPhoneNumber())) print "value=\"" . htmlspecialchars($customers_obj->getPhoneNumber(), ENT_QUOTES, 'UTF-8') . "\""; ?> >
 		</div>
 	</div>
 </div>

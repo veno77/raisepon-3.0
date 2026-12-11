@@ -151,7 +151,7 @@ $offlineReasons = array(
                         <?php if (!empty($customerRow['PON_ID'])) { ?><a class="btn btn-default btn-sm" href="onu_details.php?id=<?php echo rawurlencode((string) $customerRow['ID']); ?>">Details</a><?php } ?>
                         <?php if ((int) $user_class >= 6) {
                             if ($workbenchSubmit === 'SEARCH') { ?>
-                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomerSearch(<?php echo js($customerRow['ID']); ?>, 'SEARCH', <?php echo js($index_obj->getName()); ?>, <?php echo js($index_obj->getAddress()); ?>, <?php echo js($index_obj->getEgn()); ?>, <?php echo js($index_obj->getSn()); ?>);">Edit</button>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getCustomerSearch(<?php echo js($customerRow['ID']); ?>, 'SEARCH', <?php echo js($index_obj->getName()); ?>, <?php echo js($index_obj->getAddress()); ?>, <?php echo js($index_obj->getPhoneNumber()); ?>, <?php echo js($index_obj->getSn()); ?>);">Edit</button>
                             <?php } else { ?>
                                 <button type="button" class="btn btn-default btn-sm" onclick="getCustomer(<?php echo js($customerRow['ID']); ?>, <?php echo js($index_obj->getOnline()); ?>, <?php echo js($index_obj->getOffline()); ?>, <?php echo js($index_obj->getPending()); ?>, '<?php echo e($workbenchSubmit); ?>');">Edit</button>
                             <?php }

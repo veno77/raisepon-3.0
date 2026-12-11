@@ -8,7 +8,7 @@ class index {
 	private $pon_id;
 	public $address;
 	public $pon_port;
-	public $egn;
+	public $phone_number;
 	public $sn;
 	public $rf_state;
 	private $submit;
@@ -26,7 +26,7 @@ class index {
 			$this->olt_id = isset($_POST['olt_id'])	? $this->test_input($_POST['olt_id']) : null;
 			$this->pon_id = isset($_POST['pon_id'])	? $this->test_input($_POST['pon_id']) : null;
 			$this->pon_port = isset($_POST['pon_port'])	? $this->test_input($_POST['pon_port']) : null;
-			$this->egn = isset($_POST['egn'])	? $this->test_input($_POST['egn']) : null;
+			$this->phone_number = isset($_POST['phone_number'])	? $this->test_input($_POST['phone_number']) : null;
 			$this->sn = isset($_POST['sn']) ? $this->test_input($_POST['sn']) : null;
 			$this->online = isset($_POST['online']) ? $this->test_input($_POST['online']) : null;
 			$this->offline = isset($_POST['offline']) ? $this->test_input($_POST['offline']) : null;
@@ -66,8 +66,8 @@ class index {
 	function getAddress() {
 		return $this->address;
 	}
-	function getEgn() {
-		return $this->egn;
+	function getPhoneNumber() {
+		return $this->phone_number;
 	}
 	function getSn() {
 		return $this->sn;
@@ -239,9 +239,9 @@ class index {
 				$where[] = 'CUSTOMERS.NAME LIKE :name';
 				$params[':name'] = '%' . $this->name . '%';
 			}
-			if ($this->egn !== null && $this->egn !== '') {
-				$where[] = 'CUSTOMERS.EGN = :egn';
-				$params[':egn'] = $this->egn;
+			if ($this->phone_number !== null && $this->phone_number !== '') {
+				$where[] = 'CUSTOMERS.PHONE_NUMBER LIKE :phone_number';
+				$params[':phone_number'] = '%' . $this->phone_number . '%';
 			}
 			if ($this->sn !== null && $this->sn !== '') {
 				$where[] = 'CUSTOMERS.SN LIKE :sn';
@@ -272,7 +272,7 @@ class index {
 
 		try {
 			$result = $this->execute(
-				' SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, CUSTOMERS.EGN,
+				' SELECT CUSTOMERS.ID, CUSTOMERS.NAME, CUSTOMERS.ADDRESS, CUSTOMERS.PHONE_NUMBER,
 						SN, SERVICES.NAME AS SERVICE_NAME, OLT.ID AS OLT_ID,
 						OLT.NAME AS OLT_NAME, INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS,
 						OLT.RO AS RO, OLT_MODEL.TYPE AS TYPE, PON.ID AS PON_ID, PON.OLT AS PON_OLT_ID,

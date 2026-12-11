@@ -32,7 +32,7 @@ parameters:
 
     {"jwt":"JWT_FROM_LOGIN_RESPONSE","id":"CUSTOMER_ID"}
 
-Customer payload fields include `name`, `address`, `egn`, `sn`, `service`,
+Customer payload fields include `name`, `address`, `phone_number`, `sn`, `service`,
 `auto`, `state`, and `state_rf`. Fields required for create/update depend on the
 operation; the API responds with an HTTP status and a JSON `message`.
 

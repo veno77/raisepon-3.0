@@ -155,8 +155,8 @@ $searchResults = $index_obj->getSubmit() === 'SEARCH';
                 <input id="search-address" type="search" name="address" class="form-control" placeholder="Street or address" value="<?php echo $searchResults ? e($index_obj->getAddress()) : ''; ?>">
             </div>
             <div class="form-group">
-                <label for="search-egn">EGN</label>
-                <input id="search-egn" type="search" name="egn" maxlength="10" class="form-control" placeholder="EGN" value="<?php echo $searchResults ? e($index_obj->getEgn()) : ''; ?>">
+                <label for="search-phone-number">Phone number</label>
+                <input id="search-phone-number" type="search" name="phone_number" maxlength="32" class="form-control" placeholder="Phone number" value="<?php echo $searchResults ? e($index_obj->getPhoneNumber()) : ''; ?>">
             </div>
             <div class="form-group rp-toolbar-search">
                 <label for="search-sn">Serial or MAC</label>

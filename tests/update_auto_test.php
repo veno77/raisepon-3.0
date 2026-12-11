@@ -176,7 +176,7 @@ if (in_array($mode, array('--missing-pon', '--success', '--no-free-id', '--provi
         $walk_responses[$xsn] = array(array('result' => false, 'error' => "Error in packet at '.$xsn': No Such Instance currently exists at this OID"));
         $next_response = array('.1.3.6.1.4.1.8886.2.3233.3.2.4.1.1.2686484481' => 'Gauge32: 2686484481');
     } elseif ($mode !== '--missing-pon') {
-        $db->customers = array(array('ID' => 10, 'NAME' => 'Test', 'ADDRESS' => 'A', 'EGN' => null,
+        $db->customers = array(array('ID' => 10, 'NAME' => 'Test', 'ADDRESS' => 'A', 'PHONE_NUMBER' => null,
             'PON_ONU_ID' => null, 'OLT' => null, 'PON_PORT' => null, 'SN' => 'RCMG12345678',
             'IP_ADDRESS' => null, 'SERVICE' => 1, 'AUTO' => 'YES', 'STATE' => $mode === '--disabled-xgs' ? 'NO' : 'YES', 'STATE_RF' => null, 'PORTS' => 1));
         $free_oid = $oids->get_pon_oid('gponPortMinOnuIndex', 'XGSPON') . '.2686517249';
@@ -257,7 +257,7 @@ $rows = $customer->get_Illegal_onus(false, $errors);
 check_auto(count($errors) === 1 && count($rows[2]) === 1 && $rows[2][0][4] === 'GPON', 'XPON scan stopped after EPON failure');
 
 $db->queue = array(array('ID' => 1, 'SN' => 'FIRST'), array('ID' => 2, 'SN' => 'SECOND'));
-$base = array('NAME' => 'Test', 'ADDRESS' => 'A', 'EGN' => null, 'PON_ONU_ID' => 3, 'OLT' => 1,
+$base = array('NAME' => 'Test', 'ADDRESS' => 'A', 'PHONE_NUMBER' => null, 'PON_ONU_ID' => 3, 'OLT' => 1,
     'PON_PORT' => 2, 'IP_ADDRESS' => null, 'SERVICE' => 1, 'AUTO' => 'YES', 'STATE' => 'YES',
     'STATE_RF' => null, 'PORTS' => 1);
 $db->customers = array(

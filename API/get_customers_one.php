@@ -44,7 +44,7 @@ if($jwt){
 					"id" => $customer->getCustomers_id(),
 					"name" => $customer->getName(),
 					"address" => $customer->getAddress(),
-					"egn" => $customer->getEgn(),
+					"phone_number" => $customer->getPhoneNumber(),
 					"sn" => $customer->getSn(),
 					"service" => $customer->getService(),
 					"auto" => $customer->getAuto(),

@@ -427,10 +427,10 @@ function getCustomer(customers_id, online, offline, pending, submit_page) {
 		$('#tools').dropdown();
 	});
 }
-function getCustomerSearch(customers_id, submit_page, name, address, egn, sn) {
+function getCustomerSearch(customers_id, submit_page, name, address, phoneNumber, sn) {
 	jQuery.ajax({
 		url: "customers_modal.php",
-		data: {customers_id: customers_id, submit_page: submit_page, search_name: name, search_address: address, search_egn: egn, search_sn: sn},
+		data: {customers_id: customers_id, submit_page: submit_page, search_name: name, search_address: address, search_phone_number: phoneNumber, search_sn: sn},
 		type: "POST"
 	}).done(function(data){
 		$('#modalbody').html(data);

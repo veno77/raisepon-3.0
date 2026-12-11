@@ -37,8 +37,8 @@ if($jwt){
 				$customer->setName($data->name);
 				if (!empty($data->address)) 
 					$customer->setAddress($data->address);
-				if (!empty($data->egn)) 
-					$customer->setEgn($data->egn);
+				if (!empty($data->phone_number))
+					$customer->setPhoneNumber($data->phone_number);
 				$customer->setSn($data->sn);
 				if (!empty($data->service)) 
 					$customer->setService($data->service);

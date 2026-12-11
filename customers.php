@@ -97,7 +97,7 @@ $('#pageforward').submit();
 <?php } elseif (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'SEARCH'){ ?>
 	<form id="pageforward" action="index.php" method="post">
 <?php
-	foreach (array('name', 'address', 'egn', 'sn') as $filter) {
+	foreach (array('name', 'address', 'phone_number', 'sn') as $filter) {
 		$key = 'search_' . $filter;
 		echo '<input type="hidden" name="' . $filter . '" value="' . raisepon_escape(isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '') . '">';
 	}
