@@ -107,6 +107,27 @@ $searchResults = $index_obj->getSubmit() === 'SEARCH';
                     ?>
                 </select>
             </div>
+            <div class="form-group">
+                <label for="select-device-type">Device type</label>
+                <select class="form-control" id="select-device-type" name="device_type">
+                    <option value="">All device types</option>
+                    <?php
+                    if ($loadResults && ctype_digit((string) $index_obj->getOlt_id()) &&
+                        ctype_digit((string) $index_obj->getPon_id())) {
+                        foreach ($index_obj->get_device_types(
+                            $index_obj->getOlt_id(),
+                            $index_obj->getPon_id()
+                        ) as $deviceType) {
+                            $selected = (string) $deviceType === (string) $index_obj->getDeviceType()
+                                ? ' selected'
+                                : '';
+                            echo '<option value="' . e($deviceType) . '"' . $selected . '>' .
+                                e($deviceType) . '</option>';
+                        }
+                    }
+                    ?>
+                </select>
+            </div>
             <fieldset class="rp-status-filters">
                 <legend>Status</legend>
                 <label><input type="checkbox" id="online" name="online" value="YES"<?php if (!$loadResults || $index_obj->getOnline() === 'YES') echo ' checked'; ?>> Online</label>

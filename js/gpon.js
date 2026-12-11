@@ -2,6 +2,7 @@ $(function() {
         $("#select-olt").change(function() {
 				var oltId = $(this).val();
 				$("#select-pon").html('<option value="">Select PON port</option>');
+				$("#select-device-type").html('<option value="">All device types</option>');
 				if (!oltId) {
 					return;
 				}
@@ -15,9 +16,14 @@ $(function() {
 					$("#offline").prop('checked', state.offline);
 					$("#pending").prop('checked', state.pending);
 					window.rpPendingLoadRestore = null;
-					LoadIndex();
+					loadDeviceTypes(oltId, state.pon_id, state.device_type || '', function () {
+						LoadIndex();
+					});
 				});
         });
+		$(document).on('change', '#select-pon', function () {
+			loadDeviceTypes($("#select-olt").val(), $(this).val(), '');
+		});
 
 		if (!$("#load").length || $("#output").attr('data-server-results') === 'true') {
 			return;
@@ -35,6 +41,21 @@ $(function() {
 			window.rpPendingLoadRestore = null;
 		}
 });
+
+function loadDeviceTypes(oltId, ponId, selectedValue, complete) {
+	var $select = $("#select-device-type");
+	$select.html('<option value="">All device types</option>');
+	if (!oltId || !ponId) {
+		return;
+	}
+	$select.load("get_device_types.php?olt_id=" + encodeURIComponent(oltId) +
+		"&pon_id=" + encodeURIComponent(ponId), function () {
+		$select.val(selectedValue || '');
+		if (typeof complete === 'function') {
+			complete();
+		}
+	});
+}
 
 $(function() {
         $("#select-onu").change(function() {
@@ -192,7 +213,7 @@ function orderby(orderby, olt, pon_port, online, offline, pending) {
 	$('#output').html('<center><img src="pic/loading.gif" /></center>');
 	jQuery.ajax({
 		url: "index.php",
-		data: {olt_id: olt, pon_id: pon_port, orderby: orderby, SUBMIT: "LOAD", online: online, offline: offline, pending: pending, initial: "YES"},
+		data: {olt_id: olt, pon_id: pon_port, device_type: $("#select-device-type").val(), orderby: orderby, SUBMIT: "LOAD", online: online, offline: offline, pending: pending, initial: "YES"},
 		type: "POST"
 	}).done(function(data) {
 		$('#output').html(data);
@@ -390,7 +411,8 @@ function addPon(olt) {
 function getCustomer(customers_id, online, offline, pending, submit_page) {
 	jQuery.ajax({
 		url: "customers_modal.php",
-		data: {customers_id: customers_id, online: online, offline: offline, pending: pending, submit_page: submit_page},
+		data: {customers_id: customers_id, online: online, offline: offline, pending: pending,
+			device_type: $("#select-device-type").val(), submit_page: submit_page},
 		type: "POST"
 	}).done(function(data){
 		$('#modalbody').html(data);
@@ -515,6 +537,7 @@ function LoadIndex() {
 			sessionStorage.setItem('raisepon.last-onu-load', JSON.stringify({
 				olt_id: oltId,
 				pon_id: ponId,
+				device_type: $("#select-device-type").val(),
 				online: $("#online").prop('checked'),
 				offline: $("#offline").prop('checked'),
 				pending: $("#pending").prop('checked')

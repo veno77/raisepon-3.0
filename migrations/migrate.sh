@@ -29,12 +29,16 @@ if [ "${#migrations[@]}" -eq 0 ]; then
     exit 1
 fi
 
-{
-    for migration in "${migrations[@]}"; do
-        echo "Loading $(basename -- "$migration")" >&2
-        cat -- "$migration"
-        printf '\n'
-    done
-} | mysql "$@"
+sql_file="$(mktemp "${TMPDIR:-/tmp}/raisepon-migrations.XXXXXX.sql")"
+trap 'rm -f "$sql_file"' EXIT
+
+for migration in "${migrations[@]}"; do
+    echo "Loading $(basename -- "$migration")" >&2
+    cat -- "$migration" >> "$sql_file"
+    printf '\n' >> "$sql_file"
+done
+
+echo "All migrations loaded; connecting to MySQL." >&2
+mysql "$@" < "$sql_file"
 
 echo "Migrations completed successfully."

@@ -15,6 +15,7 @@ class index {
 	public $online;
 	public $offline;
 	public $pending;
+	private $device_type;
 	private $orderby;
 	public $initial;
 	function __construct() {
@@ -30,6 +31,7 @@ class index {
 			$this->online = isset($_POST['online']) ? $this->test_input($_POST['online']) : null;
 			$this->offline = isset($_POST['offline']) ? $this->test_input($_POST['offline']) : null;
 			$this->pending = isset($_POST['pending']) ? $this->test_input($_POST['pending']) : null;
+			$this->device_type = isset($_POST['device_type']) ? $this->test_input($_POST['device_type']) : null;
 			$this->orderby = isset($_POST['orderby']) ? $this->test_input($_POST['orderby']) : null;
 			$this->submit = isset($_POST['SUBMIT'])	? $this->test_input($_POST['SUBMIT']) : null;
 			$this->initial = isset($_POST['initial'])	? $this->test_input($_POST['initial']) : null;
@@ -104,6 +106,12 @@ class index {
 	function setPending($pending) {
 		$this->pending = $pending;
 	}
+	function getDeviceType() {
+		return $this->device_type;
+	}
+	function setDeviceType($device_type) {
+		$this->device_type = $device_type;
+	}
 	function getOlt_name() {
 		try {
 			$result = $this->execute(
@@ -143,8 +151,27 @@ class index {
 		} catch (PDOException $e) {
 			return array();
 		}
+
 		$rows = $result->fetchAll();
 		return $rows;		
+	}
+
+	function get_device_types($oltId, $ponId) {
+		try {
+			return $this->execute(
+				'SELECT DISTINCT CUSTOMERS.DEVICE_TYPE
+				 FROM CUSTOMERS
+				 WHERE CUSTOMERS.OLT = :olt_id
+				   AND CUSTOMERS.PON_PORT = :pon_id
+				   AND CUSTOMERS.DEVICE_TYPE IS NOT NULL
+				   AND CUSTOMERS.DEVICE_TYPE <> \'\'
+				 ORDER BY CUSTOMERS.DEVICE_TYPE',
+				array(':olt_id' => (int) $oltId, ':pon_id' => (int) $ponId)
+			)->fetchAll(PDO::FETCH_COLUMN);
+		} catch (PDOException $e) {
+			error_log('Unable to load ONU device types: ' . $e->getMessage());
+			return array();
+		}
 	}
 
 	function getInventorySnapshots(array $oltIds) {
@@ -203,6 +230,10 @@ class index {
 			$where[] = 'OLT.ID = :olt_id';
 			$params[':pon_id'] = (int) $this->pon_id;
 			$params[':olt_id'] = (int) $this->olt_id;
+			if ($this->device_type !== null && $this->device_type !== '') {
+				$where[] = 'CUSTOMERS.DEVICE_TYPE = :device_type';
+				$params[':device_type'] = $this->device_type;
+			}
 		} elseif ($this->submit === 'SEARCH') {
 			if ($this->name !== null && $this->name !== '') {
 				$where[] = 'CUSTOMERS.NAME LIKE :name';

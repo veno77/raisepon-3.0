@@ -5,7 +5,12 @@ if (isset($argv[1])) {
         private $rows;
         public function __construct($rows) { $this->rows = $rows; }
         public function fetch($mode = null) { return array_shift($this->rows) ?: false; }
-        public function fetchAll($mode = null) { return $this->rows; }
+        public function fetchAll($mode = null) {
+            if ($mode === PDO::FETCH_COLUMN) {
+                return array_map(function ($row) { return reset($row); }, $this->rows);
+            }
+            return $this->rows;
+        }
         public function fetchColumn() {
             $row = $this->fetch();
             return $row ? reset($row) : false;
@@ -22,6 +27,8 @@ if (isset($argv[1])) {
                 $rows = array(array('NAME' => 'PON B', 'SLOT_ID' => 1, 'PORT_ID' => 2));
             } elseif (strpos($this->sql, 'SELECT ID, NAME FROM OLT') !== false) {
                 $rows = array(array('ID' => '1', 'NAME' => 'OLT A'));
+            } elseif (strpos($this->sql, 'SELECT DISTINCT CUSTOMERS.DEVICE_TYPE') !== false) {
+                $rows = array(array('DEVICE_TYPE' => 'RC9510-W'));
             } elseif (strpos($this->sql, 'SELECT CUSTOMERS.ID, CUSTOMERS.NAME, ADDRESS, EGN') !== false) {
                 $rows = array(array(
                     'ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
@@ -56,6 +63,9 @@ if (isset($argv[1])) {
                 return new ReturnResult(array(array('ID' => '7', 'NAME' => 'Test ONU', 'ADDRESS' => '', 'EGN' => null,
                     'PON_ONU_ID' => 3, 'OLT' => 1, 'PON_PORT' => 2, 'SN' => 'SERIAL', 'IP_ADDRESS' => null,
                     'SERVICE' => null, 'AUTO' => 'NO', 'STATE' => 'YES', 'STATE_RF' => null, 'PORTS' => null)));
+            }
+            if (strpos($sql, 'SELECT DISTINCT CUSTOMERS.DEVICE_TYPE') !== false) {
+                return new ReturnResult(array(array('RC9510-W')));
             }
             if (strpos($sql, 'SELECT ID, NAME from OLT') !== false) {
                 return new ReturnResult(array(array('ID' => 1, 'NAME' => 'OLT A')));
@@ -96,7 +106,7 @@ if (isset($argv[1])) {
         $_SERVER['HTTP_X_REQUESTED_WITH'] = 'XMLHttpRequest';
     }
     $_POST = array('SUBMIT' => $argv[1] === 'search' ? 'SEARCH' : ($argv[1] === 'unassigned' ? 'UNASSIGNED' : 'LOAD'),
-        'olt_id' => '1', 'pon_id' => '2', 'online' => 'YES', 'offline' => '', 'pending' => 'YES',
+        'olt_id' => '1', 'pon_id' => '2', 'device_type' => 'RC9510-W', 'online' => 'YES', 'offline' => '', 'pending' => 'YES',
         'name' => 'A & B', 'address' => 'Main', 'egn' => '', 'sn' => '');
     require dirname(__DIR__) . '/index.php';
     exit;
@@ -123,6 +133,7 @@ foreach (array('load', 'search', 'unassigned', 'ajax') as $scenario) {
     if ($scenario === 'load') {
         assert_return(strpos($html, 'value="1" selected>OLT A') !== false && strpos($html, 'value="2" selected>PON B') !== false, 'OLT/PON selection lost');
         assert_return(strpos($html, 'name="offline" value="YES">') !== false, 'Offline filter was not preserved');
+        assert_return(strpos($html, 'value="RC9510-W" selected>RC9510-W') !== false, 'Device type filter was not preserved');
         assert_return(strpos($html, 'OLT A / PON B (1/2)') !== false, 'PON title missing');
     }
     if ($scenario === 'search') {

@@ -87,6 +87,7 @@ if (!$editError && isset($_POST['submit_page']) && $_POST['submit_page'] == 'LOA
 	foreach (array('online', 'offline', 'pending') as $filter) {
 		echo '<input type="hidden" name="' . $filter . '" value="' . raisepon_escape(isset($_POST[$filter]) && is_string($_POST[$filter]) ? $_POST[$filter] : '') . '">';
 	}
+	echo '<input type="hidden" name="device_type" value="' . raisepon_escape(isset($_POST['device_type']) && is_string($_POST['device_type']) ? $_POST['device_type'] : '') . '">';
 	echo '<input type="hidden" name="SUBMIT" value="LOAD">';
 ?>
 </form>

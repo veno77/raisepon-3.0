@@ -34,7 +34,7 @@ $customers_obj = new customers();
 	print "<input type=\"hidden\" name=\"old_ports\" value=\"". $customers_obj->getOld_ports() ."\">";
 	print "<input type=\"hidden\" name=\"old_state\" value=\"". $customers_obj->getOld_state() ."\">";
 	if (!empty($_POST['submit_page']) && $_POST['submit_page'] == 'LOAD'){
-		foreach (array('online', 'offline', 'pending') as $filter) {
+		foreach (array('online', 'offline', 'pending', 'device_type') as $filter) {
 			$value = isset($_POST[$filter]) && is_string($_POST[$filter]) ? $_POST[$filter] : '';
 			echo '<input type="hidden" name="' . $filter . '" value="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">';
 		}
