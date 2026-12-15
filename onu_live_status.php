@@ -31,9 +31,11 @@ require_once __DIR__ . '/classes/snmp_class.php';
 try {
     $stmt = $db->prepare(
         'SELECT INET_NTOA(OLT.IP_ADDRESS) AS IP_ADDRESS, OLT.RO,
+            OLT_STATUS_CACHE.STATUS AS CACHED_OLT_STATUS,
             PON.SLOT_ID, PON.PORT_ID, CUSTOMERS.PON_ONU_ID, CARDS_MODEL.PON_TYPE
          FROM CUSTOMERS
          LEFT JOIN OLT ON CUSTOMERS.OLT = OLT.ID
+         LEFT JOIN OLT_STATUS_CACHE ON OLT.ID = OLT_STATUS_CACHE.OLT_ID
          LEFT JOIN PON ON CUSTOMERS.PON_PORT = PON.ID
          LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID
          WHERE CUSTOMERS.ID = :id'
@@ -47,6 +49,10 @@ try {
 
 if (!$onu) {
     live_status_response('unknown', 'ONU not found.', 404);
+}
+
+if ($onu['CACHED_OLT_STATUS'] === 'offline') {
+    live_status_response('unknown', 'The OLT is offline. Live status was not requested.', 503);
 }
 
 $slot = filter_var($onu['SLOT_ID'], FILTER_VALIDATE_INT, array('options' => array('min_range' => 0, 'max_range' => 31)));

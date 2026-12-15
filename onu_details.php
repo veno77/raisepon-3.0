@@ -13,6 +13,7 @@ try {
     $stmt = $db->prepare(
         'SELECT CUSTOMERS.NAME, CUSTOMERS.SN,
             CUSTOMERS.PON_ONU_ID, OLT.NAME AS OLT_NAME,
+            OLT_STATUS_CACHE.STATUS AS CACHED_OLT_STATUS,
             PON.PORT_ID, PON.SLOT_ID,
             CARDS_MODEL.PON_TYPE,
             ONU_STATUS_CACHE.STATUS AS CACHED_STATUS,
@@ -21,6 +22,7 @@ try {
             ONU_RX_POWER.RX_POWER AS CACHED_RX_POWER, ONU_DIST.DIST AS CACHED_DISTANCE
          FROM CUSTOMERS
          LEFT JOIN OLT ON CUSTOMERS.OLT = OLT.ID
+         LEFT JOIN OLT_STATUS_CACHE ON OLT.ID = OLT_STATUS_CACHE.OLT_ID
          LEFT JOIN PON ON CUSTOMERS.PON_PORT = PON.ID
          LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID
          LEFT JOIN ONU_STATUS_CACHE ON CUSTOMERS.ID = ONU_STATUS_CACHE.CUSTOMERS_ID
@@ -57,6 +59,7 @@ $offlineReason = isset($onu['CACHED_OFFLINE_REASON']) ? onu_offline_reason_label
     isset($onu['PON_TYPE']) ? $onu['PON_TYPE'] : '',
     $onu['CACHED_OFFLINE_REASON']
 ) : '';
+$oltIsOffline = isset($onu['CACHED_OLT_STATUS']) && $onu['CACHED_OLT_STATUS'] === 'offline';
 ?>
 <body onload="getPage(<?php echo $idArgument; ?>, 'info')">
 <?php require_once __DIR__ . '/navigation.php'; ?>
@@ -68,10 +71,10 @@ $offlineReason = isset($onu['CACHED_OFFLINE_REASON']) ? onu_offline_reason_label
         </div>
         <div class="rp-page-actions">
             <span class="rp-badge rp-badge-<?php echo raisepon_escape($statusClass); ?>">Cached: <?php echo $statusLabel; ?></span>
-            <button type="button" class="btn btn-default" id="check-live-status" data-customer-id="<?php echo raisepon_escape($customer_id); ?>">Check live status</button>
+            <button type="button" class="btn btn-default" id="check-live-status" data-customer-id="<?php echo raisepon_escape($customer_id); ?>"<?php echo $oltIsOffline ? ' disabled title="The OLT is offline"' : ''; ?>>Check live status</button>
             <div role="status" aria-live="polite">
-                <span id="live-status" class="rp-badge rp-badge-unknown">Live: Not checked</span>
-                <span id="live-status-detail" class="rp-updated-at"></span>
+                <span id="live-status" class="rp-badge rp-badge-<?php echo $oltIsOffline ? 'offline' : 'unknown'; ?>">Live: <?php echo $oltIsOffline ? 'OLT offline' : 'Not checked'; ?></span>
+                <span id="live-status-detail" class="rp-updated-at"><?php echo $oltIsOffline ? 'Refresh the OLT status after connectivity is restored.' : ''; ?></span>
             </div>
         </div>
     </header>

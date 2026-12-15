@@ -27,6 +27,35 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	$customer_obj = new customers();
 	$customer_obj->setCustomer_id($customer_id);
 	$customer_obj->get_data_customer();
+	$liveTypes = array("Reboot", "SET_RF", "SET_UNI", "info", "ports");
+	if (in_array($type, $liveTypes, true)) {
+		try {
+			$stmt = $db->prepare(
+				'SELECT OLT_STATUS_CACHE.STATUS
+				 FROM CUSTOMERS
+				 LEFT JOIN OLT ON CUSTOMERS.OLT = OLT.ID
+				 LEFT JOIN OLT_STATUS_CACHE ON OLT.ID = OLT_STATUS_CACHE.OLT_ID
+				 WHERE CUSTOMERS.ID = ?'
+			);
+			$stmt->execute(array($customer_id));
+			$oltRow = $stmt->fetch(PDO::FETCH_ASSOC);
+			if (!$oltRow) {
+				http_response_code(404);
+				exit('ONU not found.');
+			}
+			if ($oltRow['STATUS'] === 'offline') {
+				if (in_array($type, array("Reboot", "SET_RF", "SET_UNI"), true)) {
+					http_response_code(503);
+				}
+				echo '<div class="alert alert-warning">The OLT is offline. ONU information was not requested via SNMP.</div>';
+				exit;
+			}
+		} catch (PDOException $e) {
+			error_log('OLT status lookup for ONU details failed: ' . $e->getMessage());
+			http_response_code(500);
+			exit('Unable to verify OLT status.');
+		}
+	}
 	if (in_array($_POST["type"], array("Reboot", "SET_RF", "SET_UNI"), true)) {
 		try {
 			$result = $db->query("SELECT CUSTOMERS.ID, CUSTOMERS.NAME as NAME, SN, PON_ONU_ID, CUSTOMERS.SERVICE, CUSTOMERS.PON_PORT, CUSTOMERS.OLT, OLT.ID, INET_NTOA(OLT.IP_ADDRESS)as IP_ADDRESS, OLT.NAME as OLT_NAME, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE, PON.ID as PON_ID, PON.PORT_ID as PORT_ID, PON.SLOT_ID as SLOT_ID, PON.CARDS_MODEL_ID, CARDS_MODEL.PON_TYPE from CUSTOMERS LEFT JOIN OLT on CUSTOMERS.OLT=OLT.ID LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID LEFT JOIN PON on CUSTOMERS.PON_PORT=PON.ID LEFT JOIN SERVICES on CUSTOMERS.SERVICE=SERVICES.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where CUSTOMERS.ID = '$customer_id'");
