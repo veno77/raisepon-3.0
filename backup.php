@@ -163,10 +163,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	</div>
 </div>
 <div class="container">
-	<div class="row">
-		<div class="text-center">
-				<button type="button" class="btn btn-info" onClick="getBackup();">ADD NEW FTP</button>
-		</div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="getBackup();">ADD NEW FTP</button>
 	</div>
 	<div class="modal fade" id="myModal" role="dialog">
 		<div class="modal-dialog"> 
@@ -222,10 +220,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 </div>
 
 <div class="container">
-	<div class="row">
-		<div class="text-center">
-				<button type="button" class="btn btn-info" onClick="getBackupEmail();">ADD NEW EMAIL</button>
-		</div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="getBackupEmail();">ADD NEW EMAIL</button>
 	</div>
 	<div class="modal fade" id="myModalEmail" role="dialog">
 		<div class="modal-dialog"> 

@@ -2,8 +2,10 @@
 include ("common.php");
 include ("classes/ip_pool_class.php");
 
-if ($user_class < "9")
-	exit();
+if ((int) $user_class < 9) {
+	http_response_code(403);
+	exit('Forbidden');
+}
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	$ip_pool_obj = new ip_pool();
 	$ip_pool_obj->get_data_ip_pool();					

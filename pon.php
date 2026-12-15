@@ -309,12 +309,10 @@ if ($discoveredPorts) {
 	</div>
 </div>
 <div class="container">
-	<div class="row">
-		<div class="text-center">
-				<?php if ((int) $user_class >= 9) { ?>
-					<button type="button" class="btn btn-info" onClick="addPon(<?php echo (int) $pon_obj->getOlt(); ?>);">ADD NEW PON</button>
-				<?php } ?>
-		</div>
+	<div class="rp-section-actions">
+		<?php if ((int) $user_class >= 9) { ?>
+			<button type="button" class="btn btn-info" onClick="addPon(<?php echo (int) $pon_obj->getOlt(); ?>);">ADD NEW PON</button>
+		<?php } ?>
 	</div>
 	<div class="modal fade" id="myModal" role="dialog">
 		<div class="modal-dialog"> 

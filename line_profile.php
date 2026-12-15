@@ -92,13 +92,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	</div>
 </div>
 <div class="container">
-	<div class="row">
-		<div class="col-md-4"></div>
-			<div class="col-md-4">
-				<button type="button" class="btn btn-info" onClick="getLine_profile();">ADD NEW Line PROFILE</button>
-			</div>
-		</div>
-	<div class="col-md-4"></div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="getLine_profile();">ADD NEW Line PROFILE</button>
+	</div>
 	<div class="modal fade" id="myModal" role="dialog">
 		<div class="modal-dialog"> 
 			  <!-- Modal content-->

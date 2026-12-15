@@ -443,6 +443,12 @@ body {
     box-shadow: var(--rp-shadow);
 }
 
+.rp-section-actions {
+    display: flex;
+    justify-content: center;
+    margin: 16px 0 28px;
+}
+
 .rp-toolbar .form-group {
     min-width: 150px;
     margin: 0;

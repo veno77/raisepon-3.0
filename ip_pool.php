@@ -1,6 +1,6 @@
 <?php
-include_once("header.php");
 include_once("common.php");
+include_once("header.php");
 include_once("classes/ip_pool_class.php");
 include_once("navigation.php");
 
@@ -139,13 +139,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	</div>
 </div>
 <div class="container">
-	<div class="row">
-		<div class="col-md-4"></div>
-			<div class="col-md-4">
-				<button type="button" class="btn btn-info" onClick="get_ip_pool();">ADD NEW IP_POOL</button>
-			</div>
-		</div>
-	<div class="col-md-4"></div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="get_ip_pool();">ADD NEW IP_POOL</button>
+	</div>
 	<div class="modal fade" id="myModal" role="dialog">
 		<div class="modal-dialog"> 
 			  <!-- Modal content-->
@@ -197,13 +193,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	</div>
 </div>
 <div class="container">
-	<div class="row">
-		<div class="col-md-4"></div>
-			<div class="col-md-4">
-				<button type="button" class="btn btn-info" onClick="olt_ip_pool();">ADD NEW BINDING</button>
-			</div>
-		</div>
-	<div class="col-md-4"></div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="olt_ip_pool();">ADD NEW BINDING</button>
+	</div>
 	<div class="modal fade" id="Modal_Binding" role="dialog">
 		<div class="modal-dialog"> 
 			  <!-- Modal content-->

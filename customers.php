@@ -165,10 +165,8 @@ $rows = $customers_obj->get_Illegal_onus();
 	</div>
 </div>
 <div class="container">
-	<div class="text-center">
-			<div class="col-md-4 col-md-offset-4">
-				<button type="button" class="btn btn-info" onClick="getCustomer();">ADD NEW CUSTOMER</button>
-		</div>
+	<div class="rp-section-actions">
+		<button type="button" class="btn btn-info" onClick="getCustomer();">ADD NEW CUSTOMER</button>
 	</div>
 	<div class="modal fade" id="myModal" role="dialog">
 		<div class="modal-dialog"> 
