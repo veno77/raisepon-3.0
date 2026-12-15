@@ -449,6 +449,35 @@ body {
     margin: 16px 0 28px;
 }
 
+.rp-role-legend {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 20px;
+}
+
+.rp-role-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px;
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius);
+    background: var(--rp-surface);
+    box-shadow: var(--rp-shadow);
+}
+
+.rp-role-card span {
+    color: var(--rp-muted);
+    line-height: 1.45;
+}
+
+@media (max-width: 767px) {
+    .rp-role-legend {
+        grid-template-columns: 1fr;
+    }
+}
+
 .rp-toolbar .form-group {
     min-width: 150px;
     margin: 0;

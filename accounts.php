@@ -88,6 +88,20 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 			<h2>Accounts</h2>
 		</div>
 	</div>
+	<div class="rp-role-legend" aria-label="Account role permissions">
+		<div class="rp-role-card">
+			<strong>Visitor</strong>
+			<span>Monitoring access, including graphs, logs, and MAC trace.</span>
+		</div>
+		<div class="rp-role-card">
+			<strong>Operator</strong>
+			<span>Visitor access plus ONU, customer, network, provisioning, and read-only configuration pages.</span>
+		</div>
+		<div class="rp-role-card">
+			<strong>Admin</strong>
+			<span>Operator access plus configuration changes, account management, and destructive operations.</span>
+		</div>
+	</div>
 	<div class=row>
         	<div class="text-center">
 			<div class="table-responsive">
