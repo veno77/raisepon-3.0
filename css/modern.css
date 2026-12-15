@@ -740,16 +740,18 @@ input[type="checkbox"]:focus-visible {
     display: flex;
     align-items: center;
     gap: 8px;
+    width: 100%;
+    margin-bottom: 0 !important;
     padding-top: 14px;
     border-top: 1px solid var(--rp-border);
 }
 
-.rp-form-actions .btn[value="DELETE"] {
+.rp-form-actions .btn[value^="DELETE"] {
     margin-left: auto;
 }
 
-.rp-form-actions .btn[value="EDIT"],
-.rp-form-actions .btn[value="ADD"] {
+.rp-form-actions .btn[value^="EDIT"],
+.rp-form-actions .btn[value^="ADD"] {
     order: 0;
 }
 

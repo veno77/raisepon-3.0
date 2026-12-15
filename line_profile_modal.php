@@ -32,7 +32,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 	<div class=row>
 		<div class="form-group">
-			<div class="col-md-4 col-md-offset-4">
+			<div class="col-md-8 col-md-offset-2 rp-form-actions">
 				<?php
 				$edit = (isset($_GET['edit']) ? $_GET['edit'] : null);
 				if ($edit == "1" || null !== $line_profile_obj->getId()) {

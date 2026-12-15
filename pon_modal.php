@@ -64,8 +64,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 
 	<div class=row>
-		<div class="col-md-4 col-md-offset-4">
-			<div class="form-group">
+		<div class="col-md-8 col-md-offset-2">
+			<div class="form-group rp-form-actions">
 				<?php
 				if (null !== $pon_obj->getPon_id()) {
 				?>
