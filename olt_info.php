@@ -18,7 +18,35 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
 	if (isset($_POST["port_num"])) {
                 $port_num = test_input($_POST["port_num"]);
-        }	
+        }
+	$liveTypes = array("Reboot", "SET_RF", "SET_UNI", "info", "ports", "graphs");
+	if (in_array($type, $liveTypes, true)) {
+		try {
+			$stmt = $db->prepare(
+				'SELECT OLT_STATUS_CACHE.STATUS
+				 FROM OLT
+				 LEFT JOIN OLT_STATUS_CACHE ON OLT.ID = OLT_STATUS_CACHE.OLT_ID
+				 WHERE OLT.ID = ?'
+			);
+			$stmt->execute(array($olt_id));
+			$oltRow = $stmt->fetch(PDO::FETCH_ASSOC);
+			if (!$oltRow) {
+				http_response_code(404);
+				exit('OLT not found.');
+			}
+			if ($oltRow['STATUS'] === 'offline') {
+				if (in_array($type, array('Reboot', 'SET_RF', 'SET_UNI'), true)) {
+					http_response_code(503);
+				}
+				echo '<div class="alert alert-warning">The OLT is offline. Live OLT information was not requested via SNMP.</div>';
+				exit;
+			}
+		} catch (PDOException $e) {
+			error_log('OLT status lookup for OLT details failed: ' . $e->getMessage());
+			http_response_code(500);
+			exit('Unable to verify OLT status.');
+		}
+	}
 	if ($_POST["type"] == "Reboot") {
 		try {
 			$result = $db->query("SELECT OLT.ID, OLT.NAME as OLT_NAME, MODEL, INET_NTOA(OLT.IP_ADDRESS) as IP_ADDRESS, OLT.RO as RO, OLT.RW as RW, OLT_MODEL.TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID where OLT.ID = '$olt_id'");

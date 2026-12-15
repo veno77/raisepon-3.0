@@ -128,6 +128,8 @@ function getPage(customer_id, type) {
 	}).done(function(data) {
 		$('#output').html(data);
 		$('.dropdown-toggle').dropdown();
+	}).fail(function(xhr) {
+		$('#output').html(xhr.responseText || '<div class="alert alert-danger">Unable to load ONU information.</div>');
 	});
 	
 }
@@ -191,6 +193,8 @@ function getOltPage(olt_id, type) {
 	}).done(function(data) {
 		$('#output').html(data);
 		$('.dropdown-toggle').dropdown();
+	}).fail(function(xhr) {
+		$('#output').html(xhr.responseText || '<div class="alert alert-danger">Unable to load OLT information.</div>');
 	});
 	
 }
