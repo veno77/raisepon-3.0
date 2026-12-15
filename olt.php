@@ -15,10 +15,44 @@ function olt_page_escape($value) {
 $olt_obj = new olt();
 $notice = null;
 $noticeType = 'success';
+$writeActions = array('ADD', 'EDIT', 'DELETE', 'SAVE');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $submit = $olt_obj->getSubmit();
-    if ($submit === 'ADD') {
+    if (!in_array($submit, $writeActions, true)) {
+        http_response_code(400);
+        exit('Invalid OLT action.');
+    }
+    if ((int) $user_class < 9) {
+        http_response_code(403);
+        exit('Administrator access is required for OLT configuration.');
+    }
+
+    $validationError = null;
+    if ($submit === 'ADD' || $submit === 'EDIT') {
+        if ($olt_obj->getName() === null || trim($olt_obj->getName()) === '') {
+            $validationError = 'OLT name is required.';
+        } elseif (!ctype_digit((string) $olt_obj->getOlt_model()) || (int) $olt_obj->getOlt_model() < 1) {
+            $validationError = 'A valid OLT model is required.';
+        } elseif (filter_var($olt_obj->getOlt_ip_address(), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            $validationError = 'A valid IPv4 address is required.';
+        } elseif ($olt_obj->getSnmp_community_ro() === null || trim($olt_obj->getSnmp_community_ro()) === ''
+            || $olt_obj->getSnmp_community_rw() === null || trim($olt_obj->getSnmp_community_rw()) === '') {
+            $validationError = 'SNMP read-only and read-write communities are required.';
+        } elseif ($submit === 'EDIT' && (!ctype_digit((string) $olt_obj->getOlt_id()) || (int) $olt_obj->getOlt_id() < 1)) {
+            $validationError = 'A valid OLT ID is required.';
+        } elseif ($olt_obj->getBackup_id() !== null && $olt_obj->getBackup_id() !== ''
+            && (!ctype_digit((string) $olt_obj->getBackup_id()) || (int) $olt_obj->getBackup_id() < 1)) {
+            $validationError = 'A valid backup server is required.';
+        }
+    } elseif (!ctype_digit((string) $olt_obj->getOlt_id()) || (int) $olt_obj->getOlt_id() < 1) {
+        $validationError = 'A valid OLT ID is required.';
+    }
+
+    if ($validationError !== null) {
+        $notice = $validationError;
+        $noticeType = 'danger';
+    } elseif ($submit === 'ADD') {
         $error = $olt_obj->create_olt();
         $notice = !empty($error) ? $error : 'OLT added.';
         $noticeType = !empty($error) ? 'danger' : 'success';
@@ -31,7 +65,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $notice = !empty($error) ? $error : 'OLT deleted.';
         $noticeType = !empty($error) ? 'danger' : 'success';
     } elseif ($submit === 'SAVE') {
-        $error = $olt_obj->save_olt();
+        try {
+            $error = $olt_obj->save_olt();
+        } catch (Throwable $e) {
+            error_log('OLT configuration save failed: ' . $e->getMessage());
+            $error = 'Unable to save OLT configuration.';
+        }
         $notice = !empty($error) ? $error : 'OLT configuration save requested.';
         $noticeType = !empty($error) ? 'danger' : 'success';
     }
@@ -50,9 +89,11 @@ if (!is_array($rows)) {
             <h1>OLT fleet</h1>
             <p class="rp-page-subtitle">Device health and configuration overview</p>
         </div>
-        <div class="rp-page-actions">
-            <button type="button" class="btn btn-primary" onclick="getOlt();">Add OLT</button>
-        </div>
+        <?php if ((int) $user_class >= 9) { ?>
+            <div class="rp-page-actions">
+                <button type="button" class="btn btn-primary" onclick="getOlt();">Add OLT</button>
+            </div>
+        <?php } ?>
     </header>
 
     <?php if ($notice !== null) { ?>
@@ -107,13 +148,16 @@ if (!is_array($rows)) {
                     <td>
                         <div class="rp-row-actions">
                             <a class="btn btn-default btn-sm" href="olt_details.php?id=<?php echo rawurlencode((string) $row['ID']); ?>">Details</a>
-                            <?php if ($isOnline) { ?>
+                            <?php if ((int) $user_class >= 9 && $isOnline) { ?>
                             <form action="olt.php" method="post" class="rp-inline-form">
                                 <input type="hidden" name="olt_id" value="<?php echo olt_page_escape($row['ID']); ?>">
+                                <input type="hidden" name="csrf_token" value="<?php echo olt_page_escape(csrf_token()); ?>">
                                 <button type="submit" class="btn btn-default btn-sm" name="SUBMIT" value="SAVE">Save config</button>
                             </form>
                             <?php } ?>
-                            <button type="button" class="btn btn-default btn-sm" onclick="getOlt(<?php echo (int) $row['ID']; ?>);">Edit</button>
+                            <?php if ((int) $user_class >= 9) { ?>
+                                <button type="button" class="btn btn-default btn-sm" onclick="getOlt(<?php echo (int) $row['ID']; ?>);">Edit</button>
+                            <?php } ?>
                         </div>
                     </td>
                 </tr>

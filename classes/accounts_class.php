@@ -60,9 +60,37 @@ class accounts {
 	}
 	 
 	
-	function edit() {
+	function edit($currentUserId = null) {
+		$conn = null;
 		try {
 			$conn = db_connect::getInstance();
+			$conn->db->beginTransaction();
+			$stmt = $conn->db->prepare('SELECT TYPE FROM ACCOUNTS WHERE ID = :id FOR UPDATE');
+			$stmt->execute(array(':id' => $this->account_id));
+			$existing = $stmt->fetch(PDO::FETCH_ASSOC);
+			if (!$existing) {
+				$conn->db->rollBack();
+				return 'Account not found.';
+			}
+			$stmt = $conn->db->prepare('SELECT 1 FROM ACCOUNTS WHERE USERNAME = :username AND ID <> :id LIMIT 1');
+			$stmt->execute(array(':username' => $this->username, ':id' => $this->account_id));
+			if ($stmt->fetchColumn()) {
+				$conn->db->rollBack();
+				return 'Username already exists.';
+			}
+			if ((int) $existing['TYPE'] === 9 && (int) $this->type !== 9) {
+				$stmt = $conn->db->prepare('SELECT COUNT(*) FROM ACCOUNTS WHERE TYPE = 9 FOR UPDATE');
+				$stmt->execute();
+				$adminCount = (int) $stmt->fetchColumn();
+				if ($adminCount <= 1) {
+					$conn->db->rollBack();
+					return 'The last administrator cannot be demoted.';
+				}
+				if ((string) $this->account_id === (string) $currentUserId) {
+					$conn->db->rollBack();
+					return 'You cannot demote your current session account.';
+				}
+			}
 			if ($this->password !== null && $this->password !== '') {
 				$hash = password_hash($this->password, PASSWORD_DEFAULT);
 				$stmt = $conn->db->prepare('UPDATE ACCOUNTS SET USERNAME = :username, PASSWORD = :password, TYPE = :type WHERE ID = :id');
@@ -71,19 +99,47 @@ class accounts {
 				$stmt = $conn->db->prepare('UPDATE ACCOUNTS SET USERNAME = :username, TYPE = :type WHERE ID = :id');
 				$stmt->execute(array(':username' => $this->username, ':type' => $this->type, ':id' => $this->account_id));
 			}
+			$conn->db->commit();
 		} catch (PDOException $e) {
+			if ($conn !== null && $conn->db->inTransaction()) {
+				$conn->db->rollBack();
+			}
 			error_log('Account update failed: ' . $e->getMessage());
 			return 'Unable to update account.';
 		}
 	}
 	
-	function delete() {
-		
+	function delete($currentUserId = null) {
+		if ((string) $this->account_id === (string) $currentUserId) {
+			return 'You cannot delete your current session account.';
+		}
+
+		$conn = null;
 		try {
 			$conn = db_connect::getInstance();
+			$conn->db->beginTransaction();
+			$stmt = $conn->db->prepare('SELECT TYPE FROM ACCOUNTS WHERE ID = :id FOR UPDATE');
+			$stmt->execute(array(':id' => $this->account_id));
+			$account = $stmt->fetch(PDO::FETCH_ASSOC);
+			if (!$account) {
+				$conn->db->rollBack();
+				return 'Account not found.';
+			}
+			if ((int) $account['TYPE'] === 9) {
+				$stmt = $conn->db->prepare('SELECT COUNT(*) FROM ACCOUNTS WHERE TYPE = 9 FOR UPDATE');
+				$stmt->execute();
+				if ((int) $stmt->fetchColumn() <= 1) {
+					$conn->db->rollBack();
+					return 'The last administrator cannot be deleted.';
+				}
+			}
 			$stmt = $conn->db->prepare('DELETE FROM ACCOUNTS WHERE ID = :id');
 			$stmt->execute(array(':id' => $this->account_id));
+			$conn->db->commit();
 		} catch (PDOException $e) {
+			if ($conn !== null && $conn->db->inTransaction()) {
+				$conn->db->rollBack();
+			}
 			error_log('Account deletion failed: ' . $e->getMessage());
 			return 'Unable to delete account.';
 		}
@@ -158,6 +214,16 @@ class accounts {
 		}
 
 		return $this->rehashPassword($plainPassword);
+	}
+
+	function verifyPasswordAndUpgradeForLogin($plainPassword) {
+		if ($this->password === null) {
+			$dummyHash = '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+			password_verify($plainPassword, $dummyHash);
+			return false;
+		}
+
+		return $this->verifyPasswordAndUpgrade($plainPassword);
 	}
 
 	private function rehashPassword($plainPassword) {

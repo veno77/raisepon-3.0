@@ -24,6 +24,7 @@ class pon {
 			
 			if ($_SERVER["REQUEST_METHOD"] == "GET") {
 				$this->pon_id = isset($_GET['id'])	? $this->test_input($_GET['id']) : null;
+				$this->olt = isset($_GET['olt'])	? $this->test_input($_GET['olt']) : null;
 			}
 		}
 	}
@@ -304,21 +305,33 @@ class pon {
 		// CHECK PORT NUMBER with CARD MAXIMUM SUPPORTED
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT PORTS from CARDS_MODEL where ID = $this->cards_model_id");
+			$result = $conn->db->prepare('SELECT PORTS FROM CARDS_MODEL WHERE ID = ?');
+			$result->execute(array($this->cards_model_id));
 		} catch (PDOException $e) {
-			echo "Connection Failed:" . $e->getMessage() . "\n";
-	        exit;
+			$error = "Connection Failed:" . $e->getMessage() . "\n";
+			return $error;
 		}
-		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
-			if ($this->port_id > $row["PORTS"]) {
-				$error = "ERROR!  EXCEEDED CARD SUPPORTED PORTS LIMIT!";
-				return $error;
-			}
+		$row = $result->fetch(PDO::FETCH_ASSOC);
+		if (!$row) {
+			return 'ERROR! Unknown card model!';
+		}
+		if ($this->port_id > $row["PORTS"]) {
+			$error = "ERROR!  EXCEEDED CARD SUPPORTED PORTS LIMIT!";
+			return $error;
 		}
 		
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("INSERT INTO PON (NAME, OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID) VALUES ('$this->name', '$this->olt', '$this->slot_id', '$this->port_id' , '$this->cards_model_id')");
+			$result = $conn->db->prepare(
+				'INSERT INTO PON (NAME, OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID) VALUES (?, ?, ?, ?, ?)'
+			);
+			$result->execute(array(
+				$this->name,
+				$this->olt,
+				$this->slot_id,
+				$this->port_id,
+				$this->cards_model_id,
+			));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -327,7 +340,12 @@ class pon {
 			
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT  INET_NTOA(IP_ADDRESS) as IP_ADDRESS, OLT_MODEL.TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID where OLT.ID='$this->olt'");
+			$result = $conn->db->prepare(
+				'SELECT INET_NTOA(IP_ADDRESS) AS IP_ADDRESS, OLT_MODEL.TYPE
+				 FROM OLT LEFT JOIN OLT_MODEL ON OLT.MODEL = OLT_MODEL.ID
+				 WHERE OLT.ID = ?'
+			);
+			$result->execute(array($this->olt));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -367,7 +385,8 @@ class pon {
 		
 		try {
 			$conn = db_connect::getInstance();
-			$conn->db->query("UPDATE PON SET NAME = '$this->name' where ID = '$this->pon_id'");
+			$result = $conn->db->prepare('UPDATE PON SET NAME = ? WHERE ID = ?');
+			$result->execute(array($this->name, $this->pon_id));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -379,32 +398,38 @@ class pon {
 		// CHECK IF PON IS ASSIGNED TO ANY CUSTOMER
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT PON_PORT from CUSTOMERS where PON_PORT =  '$this->pon_id'");
+			$result = $conn->db->prepare('SELECT PON_PORT FROM CUSTOMERS WHERE PON_PORT = ? LIMIT 1');
+			$result->execute(array($this->pon_id));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
 		}
-		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
-			if ($row["PON_PORT"])
-				$error = ("PON PORT IS ASSIGNED TO CUSTOMERS, Please remove PON PORT from customers to Delete it!");
-				return $error;
+		if ($result->fetch(PDO::FETCH_ASSOC)) {
+			$error = "PON PORT IS ASSIGNED TO CUSTOMERS, Please remove PON PORT from customers to Delete it!";
+			return $error;
 		}
 		//DELETE PON from Database
 		try {
 			$conn = db_connect::getInstance();
-			$conn->db->query("DELETE FROM PON where ID='$this->pon_id'");
+			$result = $conn->db->prepare('DELETE FROM PON WHERE ID = ?');
+			$result->execute(array($this->pon_id));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
 		}
 		
 		try {
-                        $conn = db_connect::getInstance();
-                        $result = $conn->db->query("SELECT  INET_NTOA(IP_ADDRESS) as IP_ADDRESS, OLT_MODEL.TYPE from OLT LEFT JOIN OLT_MODEL on OLT.MODEL=OLT_MODEL.ID where OLT.ID='$this->olt'");
-                } catch (PDOException $e) {
-                        $error = "Connection Failed:" . $e->getMessage() . "\n";
-                        return $error;
-                }
+			$conn = db_connect::getInstance();
+			$result = $conn->db->prepare(
+				'SELECT INET_NTOA(IP_ADDRESS) AS IP_ADDRESS, OLT_MODEL.TYPE
+				 FROM OLT LEFT JOIN OLT_MODEL ON OLT.MODEL = OLT_MODEL.ID
+				 WHERE OLT.ID = ?'
+			);
+			$result->execute(array($this->olt));
+		} catch (PDOException $e) {
+			$error = "Connection Failed:" . $e->getMessage() . "\n";
+			return $error;
+		}
 
                 while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
                         $ip_address = $row['IP_ADDRESS'] ;
@@ -422,7 +447,16 @@ class pon {
 	function build_table_pon() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT PON.ID, PON.NAME as NAME, OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID, CARDS_MODEL.NAME as CARDS_MODEL_NAME  from PON LEFT JOIN OLT on PON.OLT=OLT.ID LEFT JOIN CARDS_MODEL on PON.CARDS_MODEL_ID=CARDS_MODEL.ID where OLT.ID='$this->olt' order by SLOT_ID, PORT_ID");
+			$result = $conn->db->prepare(
+				'SELECT PON.ID, PON.NAME AS NAME, PON.OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID,
+				        CARDS_MODEL.NAME AS CARDS_MODEL_NAME
+				 FROM PON
+				 LEFT JOIN OLT ON PON.OLT = OLT.ID
+				 LEFT JOIN CARDS_MODEL ON PON.CARDS_MODEL_ID = CARDS_MODEL.ID
+				 WHERE OLT.ID = ?
+				 ORDER BY SLOT_ID, PORT_ID'
+			);
+			$result->execute(array($this->olt));
 		} catch (PDOException $e) {
 			$error =  "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -436,7 +470,10 @@ class pon {
 	function get_data_pon() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT ID, NAME, OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID from PON where ID='$this->pon_id'");
+			$result = $conn->db->prepare(
+				'SELECT ID, NAME, OLT, SLOT_ID, PORT_ID, CARDS_MODEL_ID FROM PON WHERE ID = ?'
+			);
+			$result->execute(array($this->pon_id));
 		} catch (PDOException $e) {
 			$error = "Connection Failed:" . $e->getMessage() . "\n";
 			return $error;
@@ -480,7 +517,8 @@ class pon {
 	function getOlt_name() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT NAME from OLT WHERE ID=" . $this->olt);
+			$result = $conn->db->prepare('SELECT NAME FROM OLT WHERE ID = ?');
+			$result->execute(array($this->olt));
 		} catch (PDOException $e) {
 			echo "Connection Failed:" . $e->getMessage() . "\n";
 			exit;
@@ -494,7 +532,8 @@ class pon {
 	function getCards_model_name() {
 		try {
 			$conn = db_connect::getInstance();
-			$result = $conn->db->query("SELECT NAME from CARDS_MODEL WHERE ID=" . $this->cards_model_id);
+			$result = $conn->db->prepare('SELECT NAME FROM CARDS_MODEL WHERE ID = ?');
+			$result->execute(array($this->cards_model_id));
 		} catch (PDOException $e) {
 			echo "Connection Failed:" . $e->getMessage() . "\n";
 			exit;

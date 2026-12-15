@@ -134,8 +134,19 @@ class olt {
 	 
 	
 	function edit_olt() {
-		
-			// CHECK IP ADDRESS for DUPLICATES
+		try {
+			$conn = db_connect::getInstance();
+			$stmt = $conn->db->prepare('SELECT 1 FROM OLT WHERE ID = :id');
+			$stmt->execute(array(':id' => $this->olt_id));
+		} catch (PDOException $e) {
+			error_log('OLT existence check failed: ' . $e->getMessage());
+			return 'Unable to validate OLT configuration.';
+		}
+		if (!$stmt->fetchColumn()) {
+			return 'OLT not found.';
+		}
+
+		// CHECK IP ADDRESS for DUPLICATES
 		try {
 			$conn = db_connect::getInstance();
 			$stmt = $conn->db->prepare('SELECT 1 FROM OLT WHERE IP_ADDRESS = INET_ATON(:ip) AND ID <> :id LIMIT 1');
@@ -209,8 +220,8 @@ class olt {
 	}
 	
 	function delete_olt() {
-		
 		// CHECK IF ONU IS ASSIGNED TO ANY CUSTOMER
+		$conn = null;
 		try {
 			$conn = db_connect::getInstance();
 			$stmt = $conn->db->prepare('SELECT 1 FROM CUSTOMERS WHERE OLT = :id LIMIT 1');
@@ -222,24 +233,40 @@ class olt {
 		if ($stmt->fetchColumn()) {
 			return 'ERROR: OLT is assigned to customers. Remove those assignments first.';
 		}
-		// Delete associated ports before the OLT so the database is not left inconsistent.
+
 		try {
 			$conn = db_connect::getInstance();
+			$stmt = $conn->db->prepare('SELECT INET_NTOA(IP_ADDRESS) FROM OLT WHERE ID = :id');
+			$stmt->execute(array(':id' => $this->olt_id));
+			$oldIp = $stmt->fetchColumn();
+			if ($oldIp === false) {
+				return 'OLT not found.';
+			}
+
+			$conn->db->beginTransaction();
 			$stmt = $conn->db->prepare('DELETE FROM PON WHERE OLT = :id');
 			$stmt->execute(array(':id' => $this->olt_id));
 			$stmt = $conn->db->prepare('DELETE FROM OLT WHERE ID = :id');
 			$stmt->execute(array(':id' => $this->olt_id));
+			$conn->db->commit();
 		} catch (PDOException $e) {
+			if ($conn !== null && $conn->db->inTransaction()) {
+				$conn->db->rollBack();
+			}
 			error_log('OLT deletion failed: ' . $e->getMessage());
 			return 'Unable to delete OLT.';
 		}
 		
 		//DELETE RRD files
 		foreach (range(1, 18) as $port_number) {
-			$old_rrd_file = dirname(dirname(__FILE__)) . "/rrd/" . $this->olt_old_ip . "_" . $port_number . "_traffic.rrd";
-			unlink($old_rrd_file);
-			$old_rrd_file = dirname(dirname(__FILE__)) . "/rrd/" . $this->olt_old_ip . "_" . $port_number . "_broadcast.rrd";
-			unlink($old_rrd_file);
+			$old_rrd_file = dirname(dirname(__FILE__)) . "/rrd/" . $oldIp . "_" . $port_number . "_traffic.rrd";
+			if (is_file($old_rrd_file) && !unlink($old_rrd_file)) {
+				error_log('Unable to delete OLT RRD file: ' . $old_rrd_file);
+			}
+			$old_rrd_file = dirname(dirname(__FILE__)) . "/rrd/" . $oldIp . "_" . $port_number . "_broadcast.rrd";
+			if (is_file($old_rrd_file) && !unlink($old_rrd_file)) {
+				error_log('Unable to delete OLT RRD file: ' . $old_rrd_file);
+			}
 		}
 	}
 	
@@ -267,7 +294,9 @@ class olt {
 			error_log('OLT detail query failed: ' . $e->getMessage());
 			return array();
 		}
+		$found = false;
 		while ($row = $result->fetch(PDO::FETCH_ASSOC)) {
+			$found = true;
 			$this->olt_id =  $row["ID"];
 			$this->name = $row["NAME"];
 			$this->olt_ip_address = $row["IP_ADDRESS"];
@@ -276,9 +305,8 @@ class olt {
 			$this->olt_model = $row["MODEL"];
 			$this->backup_id = $row["BACKUP_ID"];
 			$this->type = $row["TYPE"];
-		}	
-		
-		
+		}
+		return $found;
 	}
 	function get_data_backup() {
 		try {
@@ -316,7 +344,9 @@ class olt {
 		return $rows;
 	}
 	function save_olt() {
-		$this->get_data_olt();
+		if (!$this->get_data_olt()) {
+			return 'OLT not found.';
+		}
 		$timeout = 5000000;
 		$retries = 2;
 		if ($this->type == "XGSPON"){
@@ -336,10 +366,7 @@ class olt {
 		}
 	}
 	function test_input($data) {
-        $data = trim($data);
-        $data = stripslashes($data);
-        $data = htmlspecialchars($data);
-        return $data;
+		return is_scalar($data) ? trim((string) $data) : null;
 	}
 	function backup_status($olt_id, $reason) {
 		try {

@@ -8,48 +8,70 @@ include ("common.php");
 include("dbconnect.php");
 include_once("classes/accounts_class.php");
 
-$id = "";
-$message = "";
-/*** check if the users is already logged in ***/
-if(isset( $_SESSION['id'] ))
-{
-    $message = 'User is already logged in';
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+
+if (!empty($_SESSION['id'])) {
+    header('Location: index.php');
+    exit;
 }
-/*** check that both the username, password have been submitted ***/
-if(!isset( $_POST['username'], $_POST['password']))
-{
-    $message = 'Please enter a valid username and password';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Allow: POST');
+    http_response_code(405);
+    exit('Method not allowed');
 }
-/*** check the username is the correct length ***/
-elseif (!is_string($_POST['username']) || strlen($_POST['username']) > 20 || strlen($_POST['username']) < 4)
-{
-    $message = 'Incorrect Length for Username';
+
+$now = time();
+$attemptWindow = 15 * 60;
+$maxAttempts = 5;
+$attempts = isset($_SESSION['login_attempts']) && is_array($_SESSION['login_attempts'])
+    ? array_values(array_filter($_SESSION['login_attempts'], function ($timestamp) use ($attemptWindow, $now) {
+        return is_int($timestamp) && $timestamp >= $now - $attemptWindow;
+    }))
+    : array();
+$backoffSeconds = 0;
+if (count($attempts) >= $maxAttempts) {
+    $oldestAttempt = min($attempts);
+    $backoffSeconds = max(1, $oldestAttempt + $attemptWindow - $now);
 }
-/*** check the password is the correct length ***/
-elseif (!is_string($_POST['password']) || strlen($_POST['password']) > 4096 || strlen($_POST['password']) < 1)
-{
-    $message = 'Invalid username or password';
-}
-/*** check the username has only alpha numeric characters ***/
-elseif (ctype_alnum($_POST['username']) != true)
-{
-    /*** if there is no match ***/
-    $message = "Username must be alpha numeric";
-}
-/*** check the password has only alpha numeric characters ***/
-else
-{
-    /*** if we are here the data is valid and we can insert it into database ***/
+
+$message = 'Invalid username or password.';
+$username = isset($_POST['username']) && is_string($_POST['username']) ? trim($_POST['username']) : '';
+$password = isset($_POST['password']) && is_string($_POST['password']) ? $_POST['password'] : '';
+$validInput = preg_match('/^[A-Za-z0-9]{4,20}$/D', $username)
+    && strlen($password) >= 1
+    && strlen($password) <= 4096;
+
+if ($backoffSeconds > 0) {
+    http_response_code(429);
+    header('Retry-After: ' . $backoffSeconds);
+    $message = 'Too many login attempts. Please try again later.';
+} else {
     $accounts = new accounts();
-    $accounts->setUsername(trim((string) $_POST['username']));
-    if ($accounts->user_exist() && $accounts->verifyPasswordAndUpgrade($_POST['password'])) {
+    $accounts->setUsername($validInput ? $username : '');
+    $accountExists = $validInput && $accounts->user_exist();
+    $passwordValid = $validInput
+        && $accounts->verifyPasswordAndUpgradeForLogin($accountExists ? $password : 'invalid-password-for-timing');
+
+    if ($accountExists && $passwordValid) {
+        unset($_SESSION['login_attempts']);
         session_regenerate_id(true);
         $_SESSION['id'] = $accounts->getAccount_id();
         $_SESSION['type'] = $accounts->getType();
+        $_SESSION['last_activity'] = $now;
+        $_SESSION['session_started'] = $now;
         header('Location: index.php');
         exit;
     }
-    $message = 'Login failed';
+
+    $attempts[] = $now;
+    $_SESSION['login_attempts'] = $attempts;
+    if (count($attempts) >= $maxAttempts) {
+        http_response_code(429);
+        header('Retry-After: ' . $attemptWindow);
+        $message = 'Too many login attempts. Please try again later.';
+    }
 }
 ?>
 
@@ -58,6 +80,6 @@ include ("header.php");
 include ("navigation.php");
 ?>
 <body><center>
-<p><?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?>
+<p><?php echo raisepon_escape($message); ?>
 </body>
 </html>

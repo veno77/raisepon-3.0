@@ -6,86 +6,119 @@ include ("navigation.php");
 include ("classes/pon_class.php");
 include ("classes/snmp_class.php");
 
-if ($user_class < "6")
-	exit();
+// Validate user access - use strict integer comparison
+if ((int) $user_class < 6) {
+    exit();
+}
 
 $pon_obj = new pon();
 $discoveredPorts = array();
 $discoveryInserted = null;
 $discoveryError = null;
+$isPostRequest = $_SERVER["REQUEST_METHOD"] === "POST";
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-	if ((int) $user_class < 9 && in_array($pon_obj->getSubmit(), array('DISCOVER', 'IMPORT'), true)) {
-		http_response_code(403);
-		exit('Administrator access is required for PON discovery.');
-	}
-	if ($pon_obj->getSubmit() == "DISCOVER") {
-		try {
-			$discoveredPorts = $pon_obj->discover_pon_ports();
-		} catch (Throwable $e) {
-			$discoveryError = $e->getMessage();
-		}
-	}
+// Handle POST requests
+if ($isPostRequest) {
+    $submit = $pon_obj->getSubmit();
+    $writeActions = array('DISCOVER', 'IMPORT', 'ADD', 'EDIT', 'DELETE');
 
-	if ($pon_obj->getSubmit() == "IMPORT") {
-		$selectedModels = isset($_POST['discovered_card_model']) && is_array($_POST['discovered_card_model'])
-			? $_POST['discovered_card_model']
-			: array();
-		try {
-			$discoveryInserted = $pon_obj->import_discovered_pons($selectedModels);
-		} catch (Throwable $e) {
-			$discoveryError = $e->getMessage();
-		}
-		try {
-			$discoveredPorts = $pon_obj->discover_pon_ports();
-		} catch (Throwable $e) {
-			$discoveryError = $discoveryError ?: $e->getMessage();
-		}
-	}
+    if (in_array($submit, $writeActions, true)) {
+        $csrfInput = isset($_POST['csrf_token']) ? $_POST['csrf_token']
+            : (isset($_POST['form_token']) ? $_POST['form_token']
+            : (isset($_SERVER['HTTP_X_CSRF_TOKEN']) ? $_SERVER['HTTP_X_CSRF_TOKEN'] : null));
+        if (!csrf_is_valid($csrfInput)) {
+            http_response_code(403);
+            exit('Invalid CSRF token');
+        }
+    }
 
-	// ADD PON PORT
-	if ($pon_obj->getSubmit() == "ADD") {
-		if (!empty($pon_obj->getName()) && !empty($pon_obj->getSlot_id()) && !empty($pon_obj->getPort_id()) && !empty($pon_obj->getCards_model_id ())) {
-			$error = $pon_obj->create_pon();	
-			if (isset($error)) {
-				echo "<center><div class=\"bg-danger text-white\">" . $error . "</div></center>";	
-			}else{
-				echo "<center><div class=\"bg-success  text-white\">PON Port added Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Name, SLOT_ID, PORT_ID and MODEL_CARD are required fields!</div></center>";
-		}
-	}
+    // Restrict all PON configuration changes to administrators.
+    if ((int) $user_class < 9 && in_array($submit, $writeActions, true)) {
+        http_response_code(403);
+        exit('Administrator access is required for PON configuration.');
+    }
 
-	// EDIT PON
-	if ($pon_obj->getSubmit() == "EDIT") {
-		if (!empty($pon_obj->getPon_id()) && !empty($pon_obj->getName()) && !empty($pon_obj->getSlot_id()) && !empty($pon_obj->getPort_id()) && !empty($pon_obj->getCards_model_id ())) {
-			$error = $pon_obj->edit_pon();
-			if (isset($error)) {
-				echo "<center><div class=\"bg-danger text-white\">" . $error . "</div></center>";
-			}else{
-				print "<center><div class=\"bg-success  text-white\">PON Edited Succesfully</div></center>";
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Name, SLOT_ID, PORT_ID and MODEL_CARD are required fields! Or you are missing PON_ID!</div></center>";
-		}
-	}
-	
-	// DELETE PON
-	if ($pon_obj->getSubmit() == "DELETE") {
-		if (!empty($pon_obj->getPon_id())) {
-		$error = $pon_obj->delete_pon();
-			if (isset($error)) {
-				echo "<center><div class=\"bg-danger text-white\">" . $error . "</div></center>";	
-			}else{
-				print "<center><div class=\"bg-success  text-white\">PON Port Deleted Succesfully</div></center>";
+    // DISCOVER PON PORTS
+    if ($submit === "DISCOVER") {
+        try {
+            $discoveredPorts = $pon_obj->discover_pon_ports();
+        } catch (Throwable $e) {
+            $discoveryError = $e->getMessage();
+        }
+    }
 
-			}
-		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: PON_ID missing!</div></center>";
-		
-		}
-	}
+    // IMPORT DISCOVERED PON PORTS
+    if ($submit === "IMPORT") {
+        $selectedModels = isset($_POST['discovered_card_model']) && is_array($_POST['discovered_card_model'])
+            ? $_POST['discovered_card_model']
+            : array();
+        try {
+            $discoveryInserted = $pon_obj->import_discovered_pons($selectedModels);
+        } catch (Throwable $e) {
+            $discoveryError = $e->getMessage();
+        }
+        // Refresh discovered ports after import
+        try {
+            $discoveredPorts = $pon_obj->discover_pon_ports();
+        } catch (Throwable $e) {
+            $discoveryError = $discoveryError ?: $e->getMessage();
+        }
+    }
+
+    // ADD PON PORT
+    if ($submit === "ADD") {
+        $name = $pon_obj->getName();
+        $slot_id = $pon_obj->getSlot_id();
+        $port_id = $pon_obj->getPort_id();
+        $cards_model_id = $pon_obj->getCards_model_id();
+
+        if (!empty($name) && !empty($slot_id) && !empty($port_id) && !empty($cards_model_id)) {
+            $error = $pon_obj->create_pon();
+            if (!empty($error)) {
+                echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
+            } else {
+                echo "<center><div class=\"bg-success text-white\">PON Port added Successfully</div></center>";
+            }
+        } else {
+            echo "<center><div class=\"bg-danger text-white\">ERROR: Name, SLOT_ID, PORT_ID and MODEL_CARD are required fields!</div></center>";
+        }
+    }
+
+    // EDIT PON
+    if ($submit === "EDIT") {
+        $pon_id = $pon_obj->getPon_id();
+        $name = $pon_obj->getName();
+        $slot_id = $pon_obj->getSlot_id();
+        $port_id = $pon_obj->getPort_id();
+        $cards_model_id = $pon_obj->getCards_model_id();
+
+        if (!empty($pon_id) && !empty($name) && !empty($slot_id) && !empty($port_id) && !empty($cards_model_id)) {
+            $error = $pon_obj->edit_pon();
+            if (!empty($error)) {
+                echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
+            } else {
+                echo "<center><div class=\"bg-success text-white\">PON Edited Successfully</div></center>";
+            }
+        } else {
+            echo "<center><div class=\"bg-danger text-white\">ERROR: Name, SLOT_ID, PORT_ID and MODEL_CARD are required fields! Or you are missing PON_ID!</div></center>";
+        }
+    }
+
+    // DELETE PON
+    if ($submit === "DELETE") {
+        $pon_id = $pon_obj->getPon_id();
+
+        if (!empty($pon_id)) {
+            $error = $pon_obj->delete_pon();
+            if (!empty($error)) {
+                echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
+            } else {
+                echo "<center><div class=\"bg-success text-white\">PON Port Deleted Successfully</div></center>";
+            }
+        } else {
+            echo "<center><div class=\"bg-danger text-white\">ERROR: PON_ID missing!</div></center>";
+        }
+    }
 }
 ?>
 
@@ -99,10 +132,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 	<div class="row justify-content-md-center">
 		<div class="text-center">
 			<div class="form-group">
-				<form class="form-inline" action="pon.php" method="post">
+				<form class="form-inline" action="pon.php" method="get" id="load-pon-form">
 					<div class="content">
 						<label for="olt_id">OLT</label>
-						<select class="form-control" id="select-olt" name="olt">
+						<select class="form-control" id="select-olt" name="olt"
+							onchange="document.getElementById('discover-olt').value = this.value;">
 						<option value="" class="rhth">Select OLT</option>
 						<?php
 						$rows = $pon_obj->get_from_olt();
@@ -113,12 +147,16 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 						}
 						?>
 						</select>
-						<button class="btn btn-basic" type="submit" name="SUBMIT" value="LOAD">LOAD</button>
-						<?php if ((int) $user_class >= 9) { ?>
-							<button class="btn btn-primary" type="submit" name="SUBMIT" value="DISCOVER">DISCOVER PON PORTS</button>
-						<?php } ?>
+						<button class="btn btn-basic" type="submit">LOAD</button>
 					</div>
 				</form>
+				<?php if ((int) $user_class >= 9) { ?>
+					<form class="form-inline" action="pon.php" method="post">
+						<input type="hidden" name="csrf_token" value="<?php echo raisepon_escape(csrf_token()); ?>">
+						<input type="hidden" id="discover-olt" name="olt" value="<?php echo (int) $pon_obj->getOlt(); ?>">
+						<button class="btn btn-primary" type="submit" name="SUBMIT" value="DISCOVER">DISCOVER PON PORTS</button>
+					</form>
+				<?php } ?>
 			</div>
 		</div>
 	</div>
@@ -161,6 +199,7 @@ if ($discoveredPorts) {
 			</p>
 		</div>
 		<form action="pon.php" method="post">
+				<input type="hidden" name="csrf_token" value="<?php echo raisepon_escape(csrf_token()); ?>">
 			<input type="hidden" name="olt" value="<?php echo (int) $pon_obj->getOlt(); ?>">
 			<div class="table-responsive">
 				<table class="table table-bordered table-condensed table-hover">
@@ -229,7 +268,7 @@ if ($discoveredPorts) {
 ?>
 <div class="container">
 	<div class="text-center">
-		<h2>OLT: <?php echo $pon_obj->getOlt_name(); ?></h2>
+		<h2>OLT: <?php echo raisepon_escape($pon_obj->getOlt_name()); ?></h2>
 	</div>
 	<div class=row>
 		<div class="text-center">
@@ -250,11 +289,15 @@ if ($discoveredPorts) {
 					foreach ($rows as $row) {
 					?>
 						<tr>
-							<td><?php echo $row['NAME']; ?></td>
-							<td><?php echo $row['SLOT_ID']; ?></td>
-							<td><?php echo $row['PORT_ID']; ?></td>
-							<td><?php echo $row['CARDS_MODEL_NAME']; ?></td>
-							<td><button type="button" class="btn btn-default" onClick="getPon('<?php echo $row['ID']; ?>','<?php echo $row['OLT']; ?>');">EDIT</button></td>
+							<td><?php echo raisepon_escape($row['NAME']); ?></td>
+							<td><?php echo (int) $row['SLOT_ID']; ?></td>
+							<td><?php echo (int) $row['PORT_ID']; ?></td>
+							<td><?php echo raisepon_escape($row['CARDS_MODEL_NAME']); ?></td>
+							<td>
+								<?php if ((int) $user_class >= 9) { ?>
+									<button type="button" class="btn btn-default" onClick="getPon(<?php echo (int) $row['ID']; ?>,<?php echo (int) $row['OLT']; ?>);">EDIT</button>
+								<?php } ?>
+							</td>
 						</tr>
 					<?php
 					}
@@ -268,7 +311,9 @@ if ($discoveredPorts) {
 <div class="container">
 	<div class="row">
 		<div class="text-center">
-				<button type="button" class="btn btn-info" onClick="addPon('<?php echo $pon_obj->getOlt(); ?>');">ADD NEW PON</button>
+				<?php if ((int) $user_class >= 9) { ?>
+					<button type="button" class="btn btn-info" onClick="addPon(<?php echo (int) $pon_obj->getOlt(); ?>);">ADD NEW PON</button>
+				<?php } ?>
 		</div>
 	</div>
 	<div class="modal fade" id="myModal" role="dialog">

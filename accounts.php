@@ -5,8 +5,10 @@ include ("classes/accounts_class.php");
 include ("navigation.php");
 
 //navigation();
-if ($user_class < "9")
-	exit();
+if ((int) $user_class < 9) {
+	http_response_code(403);
+	exit('Forbidden');
+}
 
 
 $accounts_obj = new accounts();
@@ -16,51 +18,58 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 		http_response_code(403);
 		exit('Invalid form submission');
 	}
-	if ($accounts_obj->getSubmit() == "ADD") {
+	$submit = $accounts_obj->getSubmit();
+	if (!in_array($submit, array('ADD', 'EDIT', 'DELETE'), true)) {
+		http_response_code(400);
+		exit('Invalid account action.');
+	}
+
+	$error = null;
+	if ($submit === "ADD") {
 		if (preg_match('/^[A-Za-z0-9]{4,20}$/D', (string) $accounts_obj->getUsername())
 			&& is_string($accounts_obj->getPassword()) && strlen($accounts_obj->getPassword()) >= 8
 			&& strlen($accounts_obj->getPassword()) <= 4096
 			&& in_array((string) $accounts_obj->getType(), array('3', '6', '9'), true)) {
 			$error = $accounts_obj->create();	
-			if (isset($error)) {
-				echo $error;	
+			if (!empty($error)) {
+				echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
 			}else{			
-				echo "<center><div class=\"bg-success  text-white\">Account added Succesfully</div></center>";
+				echo "<center><div class=\"bg-success  text-white\">Account added successfully</div></center>";
 			}
 		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Username, Password and Type are required fields!</div></center>";
+			echo "<center><div class=\"bg-danger text-white\">ERROR: A valid username, password and role are required.</div></center>";
 		}
 
 	}
 
 
-	if ($accounts_obj->getSubmit() == "EDIT") {
+	if ($submit === "EDIT") {
 		$password = $accounts_obj->getPassword();
 		$passwordValid = $password === null || $password === '' || (strlen($password) >= 8 && strlen($password) <= 4096);
 		if (ctype_digit((string) $accounts_obj->getAccount_id())
 			&& preg_match('/^[A-Za-z0-9]{4,20}$/D', (string) $accounts_obj->getUsername())
 			&& in_array((string) $accounts_obj->getType(), array('3', '6', '9'), true)
 			&& $passwordValid) {
-			$error = $accounts_obj->edit();	
-			if (isset($error)) {
-				echo $error;	
+			$error = $accounts_obj->edit($cur_user_id);
+			if (!empty($error)) {
+				echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
 			}else{
-				print "<center><div class=\"bg-success  text-white\">Account Edited Succesfully</div></center>";
+				print "<center><div class=\"bg-success  text-white\">Account edited successfully</div></center>";
 			}
 		} else {
-			echo "<center><div class=\"bg-danger text-white\">ERROR: Username, Password and Type are required fields! Or you are missing Account ID!</div></center>";
+			echo "<center><div class=\"bg-danger text-white\">ERROR: A valid username, role and account ID are required.</div></center>";
 		}
 	}
 
 
 
-	if ($accounts_obj->getSubmit() == "DELETE") {
-		if (!empty($accounts_obj->getAccount_id())) {
-			$error = $accounts_obj->delete();	
-			if (isset($error)){
-				echo $error;
+	if ($submit === "DELETE") {
+		if (ctype_digit((string) $accounts_obj->getAccount_id()) && (int) $accounts_obj->getAccount_id() > 0) {
+			$error = $accounts_obj->delete($cur_user_id);
+			if (!empty($error)){
+				echo "<center><div class=\"bg-danger text-white\">" . raisepon_escape($error) . "</div></center>";
 			}else{
-				echo "<center><div class=\"bg-success  text-white\">Account Deleted Succesfully</div></center>";
+				echo "<center><div class=\"bg-success  text-white\">Account deleted successfully</div></center>";
 			}
 		} else {
 			echo  "<center><div class=\"bg-danger text-white\">ERROR: ACCOUNT ID missing!</div></center>";
@@ -99,7 +108,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 						$type = isset($row['TYPE']) && $row['TYPE'] == '9' ? 'Admin'
 							: (isset($row['TYPE']) && $row['TYPE'] == '6' ? 'Operator'
 							: (isset($row['TYPE']) && $row['TYPE'] == '3' ? 'Visitor' : 'Unknown'));
-						$id = raisepon_escape($row['ID']);
+						$id = (int) $row['ID'];
 						print '<tr><td>' . $id . '</td><td>' . raisepon_escape($row['USERNAME']) . '</td><td>' . $type . '</td><td><button type="button" class="btn btn-default" onclick="getAccount(' . $id . ');">EDIT</button></td></tr>';
 					}
 					?>

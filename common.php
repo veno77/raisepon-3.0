@@ -32,6 +32,28 @@ if (!$isCli && !in_array($scriptName, $publicScripts, true) && empty($_SESSION['
 $user_class = isset($_SESSION["type"]) ? (int) $_SESSION["type"] : 0;
 $cur_user_id = isset($_SESSION["id"]) ? $_SESSION["id"] : null;
 
+if (!$isCli && !empty($_SESSION['id'])) {
+	$now = time();
+	if (!isset($_SESSION['last_activity'])) {
+		$_SESSION['last_activity'] = $now;
+	}
+	if (!isset($_SESSION['session_started'])) {
+		$_SESSION['session_started'] = $now;
+	}
+	$lastActivity = (int) $_SESSION['last_activity'];
+	$sessionStarted = (int) $_SESSION['session_started'];
+	$idleTimeout = 30 * 60;
+	$absoluteTimeout = 12 * 60 * 60;
+
+	if ($now - $lastActivity > $idleTimeout || $now - $sessionStarted > $absoluteTimeout) {
+		session_unset();
+		session_destroy();
+		header('Location: login.php?expired=1');
+		exit;
+	}
+	$_SESSION['last_activity'] = $now;
+}
+
 $pon_dropdown = array();
 
 function csrf_token() {
@@ -47,8 +69,7 @@ function csrf_is_valid($token) {
 		&& hash_equals($_SESSION['csrf_token'], $token);
 }
 
-if (!$isCli && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST'
-	&& !in_array($scriptName, array('login_submit.php'), true)) {
+if (!$isCli && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
 	$csrfInput = isset($_POST['csrf_token']) ? $_POST['csrf_token']
 		: (isset($_POST['form_token']) ? $_POST['form_token']
 		: (isset($_SERVER['HTTP_X_CSRF_TOKEN']) ? $_SERVER['HTTP_X_CSRF_TOKEN'] : null));
